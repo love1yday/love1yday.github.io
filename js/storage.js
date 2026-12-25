@@ -351,10 +351,19 @@ function normalizeState(raw, now = new Date()) {
   if (asPlainObject(raw.questionNotes)) {
     for (const [k, v] of Object.entries(raw.questionNotes)) {
       if (asPlainObject(v)) {
+        const rawScore = v.lastScore;
+        const hasScore =
+          rawScore !== null &&
+          rawScore !== undefined &&
+          rawScore !== '' &&
+          Number.isFinite(Number(rawScore));
         base.questionNotes[k] = {
           note: String(v.note ?? ''),
           done: Boolean(v.done),
           updatedAt: String(v.updatedAt ?? ''),
+          analyzed: Boolean(v.analyzed),
+          unlocked: Boolean(v.unlocked),
+          lastScore: hasScore ? Math.max(0, Math.min(100, Math.round(Number(rawScore)))) : null,
         };
       }
     }
@@ -841,7 +850,11 @@ export function exportNotebookMarkdown(state = loadState()) {
   } else {
     notedQuestions.forEach((q) => {
       const entry = state.questionNotes[q.id];
-      lines.push(`### Day ${q.day} · ${q.question}（${q.category}${entry.done ? ' · 已研究' : ''}）`);
+      const scoreSuffix =
+        entry.lastScore !== null && entry.lastScore !== undefined
+          ? ` · 结构体检 ${entry.lastScore} 分`
+          : '';
+      lines.push(`### Day ${q.day} · ${q.question}（${q.category}${entry.done ? ' · 已研究' : ''}${scoreSuffix}）`);
       lines.push(entry.note.trim() ? entry.note.trim() : '_已标记完成，暂无文字笔记。_');
       lines.push('');
     });

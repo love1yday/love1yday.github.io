@@ -7,6 +7,7 @@ import {
 import { activateTab, initUI, setActiveView, showToast } from './ui.js';
 import {
   initToolkit,
+  openAndAnalyzeQuestion,
   openJudgmentReview,
   openQuestionById,
   prefillBeliefDraft,
@@ -112,6 +113,15 @@ function jumpToQuestion(qId) {
   });
 }
 
+function handleAnalyzeTodayQuestion(qId) {
+  if (!qId) return;
+  setActiveView('workspace', { scroll: false });
+  activateTab('toolkit-tabs', 'tab-tool-study', { scroll: false });
+  window.requestAnimationFrame(() => {
+    openAndAnalyzeQuestion(qId);
+  });
+}
+
 function handleOpenJudgmentReview(id) {
   if (!id) return;
   setActiveView('workspace', { scroll: false });
@@ -206,6 +216,7 @@ function bootstrap() {
     onOpenShield: () => openShieldDialog(),
     onOpenJudgmentReview: handleOpenJudgmentReview,
     onSwitchView: (view) => setActiveView(view, { scroll: true }),
+    onAnalyzeTodayQuestion: handleAnalyzeTodayQuestion,
   });
 
   initToolkit({
@@ -213,6 +224,10 @@ function bootstrap() {
       if (!toolKey) return;
       setActiveView('workspace', { scroll: false });
       activateTab('toolkit-tabs', `tab-tool-${toolKey}`, { scroll: false });
+    },
+    onQuestionToJudgment(payload) {
+      navigateToTool('judgment');
+      window.requestAnimationFrame(() => prefillJudgmentDraft(payload));
     },
   });
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cognitive-os-v2-shell';
+const CACHE_NAME = 'cognitive-os-v2.1-shell';
 
 const SHELL_ASSETS = [
   './',
@@ -11,6 +11,8 @@ const SHELL_ASSETS = [
   './css/layout.css',
   './css/components.css',
   './js/data.js',
+  './js/question-guides.js',
+  './js/analyzer.js',
   './js/storage.js',
   './js/sync.js',
   './js/sections.js',

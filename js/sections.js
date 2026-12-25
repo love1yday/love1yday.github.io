@@ -151,6 +151,7 @@ function renderTodayFocusCard(state, insights, keys) {
           <textarea id="today-question-note" class="textarea" rows="2" data-question-id="${escapeHTML(q.id)}" placeholder="写下 3 条关键影响变量或你的初步结论…">${escapeHTML(draftVal)}</textarea>
           <div class="today-note-actions">
             <button type="button" class="btn-secondary btn-sm" data-save-today-question="${escapeHTML(q.id)}">保存并标记已研究</button>
+            <button type="button" class="btn-primary btn-sm" data-analyze-today-question="${escapeHTML(q.id)}">分析并看参考框架</button>
           </div>
         </div>
       </div>
@@ -846,7 +847,12 @@ function syncSectionCheckboxes(state) {
   updateRhythmProgressUI(state);
 }
 
-function wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwitchView } = {}) {
+function wireWorkspaceListeners({
+  onNavigateToTool,
+  onOpenJudgmentReview,
+  onSwitchView,
+  onAnalyzeTodayQuestion,
+} = {}) {
   const phaseBar = document.getElementById('workspace-phase-bar');
   if (phaseBar) {
     phaseBar.addEventListener('change', (event) => {
@@ -911,6 +917,32 @@ function wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwit
         return;
       }
 
+      const analyzeBtn = event.target.closest('button[data-analyze-today-question]');
+      if (analyzeBtn) {
+        const qId = analyzeBtn.dataset.analyzeTodayQuestion;
+        const textarea = todayCard.querySelector('#today-question-note');
+        const noteText = textarea ? textarea.value : '';
+        todayNoteDrafts.delete(qId);
+        const { dayKey } = getPeriodKeys();
+        updateState((draft) => {
+          const prev = draft.questionNotes[qId] || {
+            note: '',
+            done: false,
+            updatedAt: '',
+            analyzed: false,
+            unlocked: false,
+            lastScore: null,
+          };
+          draft.questionNotes[qId] = {
+            ...prev,
+            note: noteText,
+            updatedAt: dayKey,
+          };
+        });
+        onAnalyzeTodayQuestion?.(qId, noteText);
+        return;
+      }
+
       const saveBtn = event.target.closest('button[data-save-today-question]');
       if (saveBtn) {
         const qId = saveBtn.dataset.saveTodayQuestion;
@@ -919,7 +951,16 @@ function wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwit
         todayNoteDrafts.delete(qId);
         const { dayKey } = getPeriodKeys();
         updateState((draft) => {
+          const prev = draft.questionNotes[qId] || {
+            note: '',
+            done: false,
+            updatedAt: '',
+            analyzed: false,
+            unlocked: false,
+            lastScore: null,
+          };
           draft.questionNotes[qId] = {
+            ...prev,
             note: noteText,
             done: true,
             updatedAt: dayKey,
@@ -935,6 +976,7 @@ export function initSections({
   onOpenShield,
   onOpenJudgmentReview,
   onSwitchView,
+  onAnalyzeTodayQuestion,
 } = {}) {
   if (sectionsBound) return;
   sectionsBound = true;
@@ -946,7 +988,12 @@ export function initSections({
   renderRoadmap(onNavigateToTool, onOpenShield);
   renderRhythm();
   renderPitfalls();
-  wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwitchView });
+  wireWorkspaceListeners({
+    onNavigateToTool,
+    onOpenJudgmentReview,
+    onSwitchView,
+    onAnalyzeTodayQuestion,
+  });
   renderWorkspaceTop();
 
   window.addEventListener('cognitive-os:change', (event) => {

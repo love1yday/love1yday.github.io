@@ -9,6 +9,12 @@ import {
   THIRTY_DAY_QUESTIONS,
 } from './data.js';
 import {
+  MIN_NOTE_CHARS,
+  analyzeQuestionNote,
+  buildAICritiquePrompt,
+} from './analyzer.js';
+import { QUESTION_GUIDES } from './question-guides.js';
+import {
   escapeHTML,
   getPeriodKeys,
   loadState,
@@ -23,6 +29,7 @@ const SOLITUDE_DURATIONS = [120, 60, 25];
 
 let toolkitBound = false;
 let activateToolTabCb = null;
+let onQuestionToJudgmentCb = null;
 
 // UI view states kept local to preserve focus & filter context
 let judgmentFilter = 'all';
@@ -33,6 +40,7 @@ let editingBeliefId = null;
 
 let questionCategoryFilter = '全部';
 const openQuestionNoteIds = new Set();
+const shortWarningQIds = new Set();
 const noteTimers = new Map();
 
 let fieldSubtab = 'market';
@@ -1505,6 +1513,132 @@ function bindBusinessEvents() {
    Tool 5: 《30 天问题库 · 四门学科书单 · 传记模板》（#1、#3、#7）
    ========================================================================== */
 
+function renderQuestionGuideHTML(guide) {
+  if (!guide) return '';
+  return `
+    <div class="q-guide-box">
+      <div class="q-guide-block">
+        <h5 class="q-analysis-subtitle">核心因果框架</h5>
+        <p class="q-guide-framework">${escapeHTML(guide.coreFramework)}</p>
+      </div>
+      <div class="q-guide-block">
+        <h5 class="q-analysis-subtitle">常见思维误区</h5>
+        <ul class="q-guide-list">
+          ${(guide.commonTraps || []).map((t) => `<li>${escapeHTML(t)}</li>`).join('')}
+        </ul>
+      </div>
+      <div class="q-guide-block">
+        <h5 class="q-analysis-subtitle">反面追问（再想深一层）</h5>
+        <ul class="q-followup-list">
+          ${(guide.followUps || []).map((f) => `<li>${escapeHTML(f)}</li>`).join('')}
+        </ul>
+      </div>
+    </div>
+  `;
+}
+
+function renderQuestionAnalysisPanel(q, entry) {
+  const showAnalyzed = Boolean(entry.analyzed);
+  const showUnlocked = Boolean(entry.unlocked);
+  if (!showAnalyzed && !showUnlocked) return '';
+
+  const guide = QUESTION_GUIDES[q.id] || null;
+  const actionsHTML = `
+    <div class="q-analysis-actions">
+      <button type="button" class="btn-primary btn-sm" data-q-to-judgment="${escapeHTML(q.id)}">转成 60 天验证判断 →</button>
+      <button type="button" class="btn-secondary btn-sm" data-q-copy-prompt="${escapeHTML(q.id)}">复制 AI 审稿 Prompt</button>
+    </div>
+    <p class="q-honest-note">本地规则诊断帮你查变量盲区与情绪词；如需逐句逻辑推演，可点「复制 AI 审稿 Prompt」交给常用 AI。</p>
+  `;
+
+  if (showAnalyzed) {
+    const analysis = analyzeQuestionNote(q, entry.note);
+    if (analysis.valid) {
+      const checkIcon = (status) => (status === 'pass' ? '✓' : status === 'warn' ? '!' : '×');
+      const dimChipsHTML = [
+        ...analysis.coveredDimensions.map(
+          (d) => `<span class="q-dim-chip is-hit" title="已触及关键词：${escapeHTML(d.matchedKeywords.slice(0, 4).join('、'))}">✓ ${escapeHTML(d.label)}</span>`,
+        ),
+        ...analysis.missingDimensions.map(
+          (d) => `<span class="q-dim-chip is-miss">! 待补：${escapeHTML(d.label)}</span>`,
+        ),
+      ].join('');
+
+      const missingNotesHTML = analysis.missingDimensions.length
+        ? `
+          <div class="q-analysis-block">
+            <h5 class="q-analysis-subtitle">遗漏变量为什么重要</h5>
+            <ul class="q-missing-notes">
+              ${analysis.missingDimensions
+                .map((d) => `<li><strong>${escapeHTML(d.label)}：</strong>${escapeHTML(d.why)}</li>`)
+                .join('')}
+            </ul>
+          </div>
+        `
+        : '';
+
+      const checksHTML = analysis.checks
+        .map(
+          (c) => `
+            <div class="q-check-row">
+              <span class="q-check-status is-${escapeHTML(c.status)}" aria-hidden="true">${checkIcon(c.status)}</span>
+              <div class="q-check-body">
+                <div class="q-check-label">${escapeHTML(c.label)}</div>
+                <div class="q-check-detail">${escapeHTML(c.detail)}</div>
+              </div>
+              <span class="q-check-pts">${c.points} / ${c.max}</span>
+            </div>
+          `,
+        )
+        .join('');
+
+      const suggestionsHTML = analysis.suggestions.length
+        ? `
+          <div class="q-analysis-block">
+            <h5 class="q-analysis-subtitle">优先打磨建议</h5>
+            <ul class="q-suggestions">
+              ${analysis.suggestions.map((s) => `<li>${escapeHTML(s)}</li>`).join('')}
+            </ul>
+          </div>
+        `
+        : '';
+
+      return `
+        <div class="q-analysis-panel" data-q-analysis="${escapeHTML(q.id)}">
+          <div class="q-analysis-head">
+            <div class="q-score-display">
+              <span class="q-score-num">${analysis.score}</span>
+              <span class="q-score-unit">/ 100 分</span>
+              <span class="q-score-pill ${escapeHTML(analysis.tierClass)}">${escapeHTML(analysis.tier)}</span>
+            </div>
+            <span class="q-analysis-meta">${analysis.charCount} 字 · 变量 ${analysis.coveredDimensions.length}/${analysis.coveredDimensions.length + analysis.missingDimensions.length}</span>
+          </div>
+          <div class="q-analysis-block">
+            <h5 class="q-analysis-subtitle">关键变量覆盖度（50 分）</h5>
+            <div class="q-dim-list">${dimChipsHTML}</div>
+          </div>
+          ${missingNotesHTML}
+          <div class="q-analysis-block">
+            <h5 class="q-analysis-subtitle">四维认知检查（50 分）</h5>
+            <div class="q-check-list">${checksHTML}</div>
+          </div>
+          ${suggestionsHTML}
+          ${renderQuestionGuideHTML(analysis.guide)}
+          ${actionsHTML}
+        </div>
+      `;
+    }
+  }
+
+  return `
+    <div class="q-analysis-panel" data-q-analysis="${escapeHTML(q.id)}">
+      <p class="q-skip-note">已跳过自检直接解锁参考框架；补写至少 ${MIN_NOTE_CHARS} 字笔记后，可随时点「分析并解锁框架」进行结构体检。</p>
+      ${renderQuestionGuideHTML(guide)}
+      ${actionsHTML}
+    </div>
+  `;
+}
+
 function renderStudyQuestionsSection() {
   const wrap = document.getElementById('study-questions-section');
   if (!wrap) return;
@@ -1523,7 +1657,7 @@ function renderStudyQuestionsSection() {
         <h3>30 天 #1 切身利益问题库</h3>
         <span class="entry-meta">已研究 ${doneCount} / ${THIRTY_DAY_QUESTIONS.length}</span>
       </div>
-      <p class="tool-intro">每天花 30 分钟，挑一个跟自己利益息息相关的问题查资料、找数据、写下不超过 5 行的结论。</p>
+      <p class="tool-intro">每天花 30 分钟先写下自己的独立判断，再点「分析并解锁框架」查变量盲区、情绪词与参考因果模型。</p>
     </div>
     <div class="preset-row" role="group" aria-label="按问题类别筛选">
       ${QUESTION_CATEGORIES.map((cat) => {
@@ -1542,30 +1676,70 @@ function renderStudyQuestionsSection() {
     <div class="question-grid">
       ${filtered
         .map((q) => {
-          const entry = notes[q.id] || { note: '', done: false, updatedAt: '' };
+          const entry = notes[q.id] || {
+            note: '',
+            done: false,
+            updatedAt: '',
+            analyzed: false,
+            unlocked: false,
+            lastScore: null,
+          };
           const isOpen = openQuestionNoteIds.has(q.id);
+          const showShortWarn =
+            shortWarningQIds.has(q.id) && !entry.analyzed && !entry.unlocked;
+          const hasScore = entry.analyzed && entry.lastScore !== null && entry.lastScore !== undefined;
+          const scoreCls =
+            entry.lastScore >= 65 ? 'is-done' : entry.lastScore >= 45 ? 'is-mid' : 'is-pending';
+          const scorePill = hasScore
+            ? `<span class="q-score-pill ${scoreCls}">体检 ${entry.lastScore} 分</span>`
+            : '';
+          const analyzeLabel = entry.analyzed ? '重新分析' : '分析并解锁框架';
+          const summaryLabel =
+            entry.analyzed || entry.unlocked
+              ? '展开笔记与分析报告'
+              : entry.note?.trim()
+                ? '展开/编辑笔记（已有记录）'
+                : '写研究笔记';
+
           return `
             <article class="question-card" data-q-id="${escapeHTML(q.id)}">
               <div class="entry-header">
                 <span class="question-cat">DAY ${String(q.day).padStart(2, '0')} · ${escapeHTML(q.category)}</span>
-                <label class="checkbox-row" style="font-size: var(--text-xs);">
-                  <input type="checkbox" data-q-done="${escapeHTML(q.id)}"${entry.done ? ' checked' : ''}>
-                  <span>已研究</span>
-                </label>
+                <div class="q-header-right">
+                  ${scorePill}
+                  <label class="checkbox-row" style="font-size: var(--text-xs);">
+                    <input type="checkbox" data-q-done="${escapeHTML(q.id)}"${entry.done ? ' checked' : ''}>
+                    <span>已研究</span>
+                  </label>
+                </div>
               </div>
               <p class="question-text">${escapeHTML(q.question)}</p>
               <p class="tool-intro"><strong>研究切入点：</strong>${escapeHTML(q.angle)}</p>
               <details${isOpen ? ' open' : ''} data-q-details="${escapeHTML(q.id)}">
                 <summary class="btn-ghost btn-sm" style="display: inline-flex; padding-inline: 0.4rem;">
-                  ${entry.note?.trim() ? '展开/编辑笔记（已有记录）' : '写研究笔记'}
+                  ${summaryLabel}
                 </summary>
                 <div class="field" style="margin-block-start: 0.5rem;">
-                  <textarea class="textarea" rows="3" data-q-note="${escapeHTML(q.id)}" placeholder="记下你找到的数据、因果逻辑和行动启发…">${escapeHTML(entry.note)}</textarea>
-                  <div class="entry-actions" style="justify-content: space-between;">
+                  <textarea class="textarea" rows="3" data-q-note="${escapeHTML(q.id)}" placeholder="先写出你认为的核心变量、数据/案例支撑、反面条件和行动启发（至少 ${MIN_NOTE_CHARS} 字）…">${escapeHTML(entry.note)}</textarea>
+                  <div class="entry-actions" style="justify-content: space-between; align-items: center;">
                     <span class="entry-meta" data-q-saved="${escapeHTML(q.id)}">${entry.updatedAt ? `已保存 · ${escapeHTML(entry.updatedAt)}` : '自动保存在本地'}</span>
-                    <button type="button" class="btn-secondary btn-sm" data-q-save="${escapeHTML(q.id)}">保存笔记</button>
+                    <div class="q-actions-group">
+                      <button type="button" class="btn-secondary btn-sm" data-q-save="${escapeHTML(q.id)}">保存笔记</button>
+                      <button type="button" class="btn-primary btn-sm" data-q-analyze="${escapeHTML(q.id)}">${analyzeLabel}</button>
+                    </div>
                   </div>
                 </div>
+                ${
+                  showShortWarn
+                    ? `
+                      <div class="q-short-warn" role="status">
+                        <p>请先写下至少 ${MIN_NOTE_CHARS} 字独立思考再触发诊断，防止先看答案不思考。</p>
+                        <button type="button" class="btn-ghost btn-sm" data-q-unlock="${escapeHTML(q.id)}">跳过思考直接看框架</button>
+                      </div>
+                    `
+                    : ''
+                }
+                ${renderQuestionAnalysisPanel(q, entry)}
               </details>
             </article>
           `;
@@ -1689,7 +1863,14 @@ function bindStudyEvents() {
   const persistQuestionNote = (qId, text, withToast = false) => {
     const today = todayKey();
     updateState((draft) => {
-      const prev = draft.questionNotes[qId] || { note: '', done: false, updatedAt: '' };
+      const prev = draft.questionNotes[qId] || {
+        note: '',
+        done: false,
+        updatedAt: '',
+        analyzed: false,
+        unlocked: false,
+        lastScore: null,
+      };
       draft.questionNotes[qId] = {
         ...prev,
         note: text,
@@ -1699,6 +1880,61 @@ function bindStudyEvents() {
     const label = findByAttr('data-q-saved', qId);
     if (label) label.textContent = `已保存 · ${today}`;
     if (withToast) showToast('已保存研究笔记');
+  };
+
+  const runQuestionAnalysis = (qId, rawNote) => {
+    const q = THIRTY_DAY_QUESTIONS.find((item) => item.id === qId);
+    if (!q) return;
+
+    const analysis = analyzeQuestionNote(q, rawNote);
+    const today = todayKey();
+
+    if (!analysis.valid) {
+      shortWarningQIds.add(qId);
+      openQuestionNoteIds.add(qId);
+      updateState((draft) => {
+        const prev = draft.questionNotes[qId] || {
+          note: '',
+          done: false,
+          updatedAt: '',
+          analyzed: false,
+          unlocked: false,
+          lastScore: null,
+        };
+        draft.questionNotes[qId] = {
+          ...prev,
+          note: rawNote,
+          updatedAt: today,
+        };
+      });
+      renderStudyQuestionsSection();
+      showToast(`请先写下至少 ${MIN_NOTE_CHARS} 字思考再分析`);
+      return;
+    }
+
+    shortWarningQIds.delete(qId);
+    openQuestionNoteIds.add(qId);
+    updateState((draft) => {
+      const prev = draft.questionNotes[qId] || {
+        note: '',
+        done: false,
+        updatedAt: '',
+        analyzed: false,
+        unlocked: false,
+        lastScore: null,
+      };
+      draft.questionNotes[qId] = {
+        ...prev,
+        note: rawNote,
+        done: true,
+        updatedAt: today,
+        analyzed: true,
+        unlocked: true,
+        lastScore: analysis.score,
+      };
+    });
+    renderStudyQuestionsSection();
+    showToast(`体检完成：${analysis.score} 分（${analysis.tier}），已解锁参考框架`);
   };
 
   root.addEventListener('input', (event) => {
@@ -1737,6 +1973,79 @@ function bindStudyEvents() {
       return;
     }
 
+    const analyzeBtn = event.target.closest('[data-q-analyze]');
+    if (analyzeBtn) {
+      const qId = analyzeBtn.dataset.qAnalyze;
+      if (noteTimers.has(qId)) {
+        window.clearTimeout(noteTimers.get(qId));
+        noteTimers.delete(qId);
+      }
+      const textarea = findByAttr('data-q-note', qId);
+      const rawNote = textarea
+        ? textarea.value
+        : String(loadState().questionNotes?.[qId]?.note || '');
+      runQuestionAnalysis(qId, rawNote);
+      return;
+    }
+
+    const unlockBtn = event.target.closest('[data-q-unlock]');
+    if (unlockBtn) {
+      const qId = unlockBtn.dataset.qUnlock;
+      shortWarningQIds.delete(qId);
+      openQuestionNoteIds.add(qId);
+      const today = todayKey();
+      updateState((draft) => {
+        const prev = draft.questionNotes[qId] || {
+          note: '',
+          done: false,
+          updatedAt: '',
+          analyzed: false,
+          unlocked: false,
+          lastScore: null,
+        };
+        draft.questionNotes[qId] = {
+          ...prev,
+          unlocked: true,
+          updatedAt: prev.updatedAt || today,
+        };
+      });
+      renderStudyQuestionsSection();
+      showToast('已解锁本题参考框架');
+      return;
+    }
+
+    const toJudgmentBtn = event.target.closest('[data-q-to-judgment]');
+    if (toJudgmentBtn) {
+      const qId = toJudgmentBtn.dataset.qToJudgment;
+      const q = THIRTY_DAY_QUESTIONS.find((item) => item.id === qId);
+      if (!q) return;
+      const guide = QUESTION_GUIDES[qId];
+      const entry = loadState().questionNotes?.[qId] || {};
+      const payload = {
+        title: `Day ${q.day} · ${q.question}`,
+        thesis: guide?.judgmentPrompt || q.question,
+        reasoning: String(entry.note || '').trim() || `研究切入点：${q.angle}`,
+      };
+      onQuestionToJudgmentCb?.(payload);
+      showToast('已带入判断日志，请完善具体验证指标后保存');
+      return;
+    }
+
+    const copyPromptBtn = event.target.closest('[data-q-copy-prompt]');
+    if (copyPromptBtn) {
+      const qId = copyPromptBtn.dataset.qCopyPrompt;
+      const q = THIRTY_DAY_QUESTIONS.find((item) => item.id === qId);
+      if (!q) return;
+      const textarea = findByAttr('data-q-note', qId);
+      const noteText = textarea
+        ? textarea.value
+        : String(loadState().questionNotes?.[qId]?.note || '');
+      const analysis = analyzeQuestionNote(q, noteText);
+      const prompt = buildAICritiquePrompt(q, noteText, analysis);
+      copyToClipboard(prompt, '已复制 AI 深度审稿 Prompt，可直接粘贴给任意 AI');
+      return;
+    }
+
     if (event.target.closest('#copy-bio-template-btn')) {
       copyToClipboard(BIOGRAPHY_TEMPLATE.markdown);
     }
@@ -1754,7 +2063,14 @@ function bindStudyEvents() {
       }
       const today = todayKey();
       updateState((draft) => {
-        const prev = draft.questionNotes[qId] || { note: '', done: false, updatedAt: '' };
+        const prev = draft.questionNotes[qId] || {
+          note: '',
+          done: false,
+          updatedAt: '',
+          analyzed: false,
+          unlocked: false,
+          lastScore: null,
+        };
         draft.questionNotes[qId] = {
           ...prev,
           done: doneCb.checked,
@@ -2271,13 +2587,29 @@ function bindFieldEvents() {
    Public API
    ========================================================================== */
 
-export function prefillJudgmentDraft(text) {
+export function prefillJudgmentDraft(payload) {
   activateToolTabCb?.('judgment');
   const titleEl = document.getElementById('judgment-title');
   const thesisEl = document.getElementById('judgment-thesis');
+  const reasoningEl = document.getElementById('judgment-reasoning');
   if (!titleEl || !thesisEl) return;
 
-  const trimmed = String(text || '').trim();
+  if (payload && typeof payload === 'object') {
+    if (payload.title !== undefined) {
+      titleEl.value = String(payload.title || '').trim();
+    }
+    if (payload.thesis !== undefined) {
+      thesisEl.value = String(payload.thesis || '').trim();
+    }
+    if (reasoningEl && payload.reasoning !== undefined) {
+      reasoningEl.value = String(payload.reasoning || '').trim();
+    }
+    scrollSmoothOrAuto(thesisEl, 'center');
+    window.requestAnimationFrame(() => thesisEl.focus({ preventScroll: true }));
+    return;
+  }
+
+  const trimmed = String(payload || '').trim();
   if (trimmed) {
     const firstLine = trimmed.split(/\r?\n/)[0].slice(0, 42);
     if (!titleEl.value.trim()) {
@@ -2383,6 +2715,56 @@ export function openQuestionById(qId) {
   }
 }
 
+export function openAndAnalyzeQuestion(qId) {
+  if (!qId) return;
+  const q = THIRTY_DAY_QUESTIONS.find((item) => item.id === qId);
+  if (!q) return;
+
+  questionCategoryFilter = '全部';
+  openQuestionNoteIds.add(qId);
+
+  const state = loadState();
+  const entry = state.questionNotes?.[qId] || {
+    note: '',
+    done: false,
+    updatedAt: '',
+    analyzed: false,
+    unlocked: false,
+    lastScore: null,
+  };
+  const analysis = analyzeQuestionNote(q, entry.note);
+  const today = todayKey();
+
+  if (!analysis.valid) {
+    shortWarningQIds.add(qId);
+    renderStudyQuestionsSection();
+    showToast(`请先写下至少 ${MIN_NOTE_CHARS} 字思考再分析`);
+  } else {
+    shortWarningQIds.delete(qId);
+    updateState((draft) => {
+      const prev = draft.questionNotes[qId] || entry;
+      draft.questionNotes[qId] = {
+        ...prev,
+        done: true,
+        updatedAt: today,
+        analyzed: true,
+        unlocked: true,
+        lastScore: analysis.score,
+      };
+    });
+    renderStudyQuestionsSection();
+    showToast(`体检完成：${analysis.score} 分（${analysis.tier}），已解锁参考框架`);
+  }
+
+  const safeId = escapeSelectorValue(qId);
+  const target =
+    document.querySelector(`#study-questions-section [data-q-analysis="${safeId}"]`) ||
+    document.querySelector(`#study-questions-section [data-q-id="${safeId}"]`);
+  if (target) {
+    scrollSmoothOrAuto(target, 'center');
+  }
+}
+
 export function resetToolkitUIState() {
   judgmentFilter = 'all';
   reviewDateManuallyEdited = false;
@@ -2390,6 +2772,7 @@ export function resetToolkitUIState() {
   editingBeliefId = null;
   questionCategoryFilter = '全部';
   openQuestionNoteIds.clear();
+  shortWarningQIds.clear();
   for (const timer of noteTimers.values()) {
     window.clearTimeout(timer);
   }
@@ -2411,9 +2794,12 @@ export function renderToolkit() {
   renderStudyTool();
 }
 
-export function initToolkit({ activateToolTab } = {}) {
+export function initToolkit({ activateToolTab, onQuestionToJudgment } = {}) {
   if (typeof activateToolTab === 'function') {
     activateToolTabCb = activateToolTab;
+  }
+  if (typeof onQuestionToJudgment === 'function') {
+    onQuestionToJudgmentCb = onQuestionToJudgment;
   }
   if (!toolkitBound) {
     toolkitBound = true;
