@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{var t=localStorage.getItem("color-scheme");document.querySelector('meta[name="color-scheme"]').content=t==="light"||t==="dark"?t:"light dark";}catch(e){}</script>
+  <title>认知操作系统 — 如何提高自己的认知，真正实现人生开挂？</title>
+  <meta name="description" content="把 15 条认知提升原则拆解成四大机制、三阶段 6 个月路线图与 5 个本地优先的交互工具：判断日志、观念拆解、周日白纸复盘、生意账本计算器与 30 天问题库。零上传、零追踪，仅保存在你的浏览器中。">
+  <link rel="canonical" href="https://love1yday.github.io/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:url" content="https://love1yday.github.io/">
+  <meta property="og:title" content="认知操作系统 — 如何提高自己的认知，真正实现人生开挂？">
+  <meta property="og:description" content="先分类、再排期、靠反馈闭环。将 15 条认知建议重构为可执行的 6 个月系统与 5 个本地练习工具。">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至正文</a>
+  <div id="scroll-progress" aria-hidden="true"></div>
+
+  <header id="site-header" class="site-header">
+    <div class="header-inner">
+      <a class="site-logo" href="#top">
+        <svg class="site-logo-mark" viewBox="0 0 64 64" width="26" height="26" aria-hidden="true" focusable="false">
+          <rect width="64" height="64" rx="10" fill="#B84A27"/>
+          <rect x="4.5" y="4.5" width="55" height="55" rx="6.5" fill="none" stroke="#FAF6EE" stroke-width="1.5" stroke-opacity="0.4"/>
+          <g fill="none" stroke="#FAF6EE" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.5 16 L15 26"/>
+            <path d="M18.5 22.5 L30.5 22.5"/>
+            <path d="M13.5 33.5 L31.5 33.5"/>
+            <path d="M23.5 22.5 L23.5 31.5 C23.5 40 20 45 14 49"/>
+            <path d="M24.2 37.5 L30.8 45.2"/>
+            <rect x="38" y="23.5" width="11.5" height="20.5" rx="1"/>
+          </g>
+        </svg>
+        <span>认知操作系统</span>
+      </a>
+
+      <nav class="site-nav" aria-label="主导航">
+        <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M4 7h16"/>
+            <path d="M4 12h16"/>
+            <path d="M4 17h16"/>
+          </svg>
+          <span>目录</span>
+        </button>
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="#modules">四大模块</a></li>
+          <li><a href="#principles">15条清单</a></li>
+          <li><a href="#roadmap">6个月路线</a></li>
+          <li><a href="#rhythm">执行节奏</a></li>
+          <li><a href="#toolkit">实操工作台</a></li>
+          <li><a href="#pitfalls">避坑指南</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <button id="open-shield-btn" type="button" class="btn-ghost" command="show-modal" commandfor="shield-dialog">10秒开关</button>
+        <button id="open-backup-btn" type="button" class="btn-ghost" command="show-modal" commandfor="backup-dialog">备份</button>
+        <button id="theme-toggle" type="button" class="theme-toggle" aria-label="切换浅色或深色主题">
+          <span class="theme-option theme-option-dark">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>
+            </svg>
+            <span class="sr-only">切换至深色模式</span>
+          </span>
+          <span class="theme-option theme-option-light">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2"/>
+              <path d="M12 20v2"/>
+              <path d="m4.93 4.93 1.41 1.41"/>
+              <path d="m17.66 17.66 1.41 1.41"/>
+              <path d="M2 12h2"/>
+              <path d="M20 12h2"/>
+              <path d="m6.34 17.66-1.41 1.41"/>
+              <path d="m19.07 4.93-1.41 1.41"/>
+            </svg>
+            <span class="sr-only">切换至浅色模式</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="top" class="hero">
+      <div class="container">
+        <p class="hero-kicker">先分类 · 再排期 · 靠反馈闭环</p>
+        <h1 class="hero-title">如何提高自己的认知，真正实现人生开挂？</h1>
+        <blockquote class="hero-epigraph">
+          <p>一个人认知真正开始提升的标志，就是他逐渐能解释那些过去让自己愤怒、困惑、看不惯的人和事，也逐渐能发现，自己过去吃过的很多亏，早在做决定的那一刻，就已经埋下了伏笔。</p>
+        </blockquote>
+        <p class="hero-lead">同时启动 15 条习惯，只会换来三分钟热度与自我愧疚。这套个人认知成长系统把它们拆成 4 种运行机制、3 个递进阶段与 1 套本地反馈闭环，让你每天只需投入少量精力，也能持续把输入变成真实的判断力。</p>
+        <div class="hero-actions">
+          <a class="btn-primary" href="#toolkit">进入实操工作台</a>
+          <a class="btn-secondary" href="#principles">浏览 15 条清单</a>
+        </div>
+        <div id="hero-stats" class="hero-stats"></div>
+      </div>
+    </section>
+
+    <section id="modules" class="section" aria-labelledby="modules-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">01 / 结构分类</p>
+          <h2 id="modules-heading" class="section-title">四大模块：把 15 条原则拆成四种机制</h2>
+          <p class="section-desc">并非所有原则都需要大块时间。先分清哪些是遇事即用的反射防线，哪些是需要啃的硬框架，再决定放在哪里执行。</p>
+        </div>
+        <div id="modules-grid" class="modules-grid"></div>
+      </div>
+    </section>
+
+    <section id="principles" class="section" aria-labelledby="principles-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">02 / 原则清单</p>
+          <h2 id="principles-heading" class="section-title">15 条认知提升原则</h2>
+          <p class="section-desc">完整保留 15 条原文，并补充每条的触发场景、最小动作与示例。按模块筛选或搜索关键词，随时查阅。</p>
+        </div>
+        <div class="principles-toolbar">
+          <div id="principle-filters" class="filter-bar" role="group" aria-label="按模块筛选"></div>
+          <input id="principle-search" class="search-input" type="search" placeholder="搜索条目关键词或编号…" aria-label="搜索 15 条认知原则">
+          <button id="principles-toggle-all" type="button" class="btn-ghost" commandfor="principles-list" command="--toggle-all" aria-expanded="false">
+            <span class="expand">全部展开</span>
+            <span class="collapse">全部收起</span>
+          </button>
+        </div>
+        <section id="principles-list" class="accordion principles-list" aria-label="15 条认知提升原则"></section>
+        <p id="principles-empty" class="empty-state" hidden>没有找到匹配的条目，请调整筛选条件或关键词。</p>
+      </div>
+    </section>
+
+    <section id="roadmap" class="section" aria-labelledby="roadmap-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">03 / 阶段排期</p>
+          <h2 id="roadmap-heading" class="section-title">6 个月三阶段成长路线</h2>
+          <p class="section-desc">先止损装防线，再单线搭框架，最后上市场拿真实反馈。每完成一个里程碑可直接勾选记录进度。</p>
+        </div>
+        <div id="roadmap-tabs" class="tabs">
+          <div class="tablist scroller" focusgroup="tablist nomemory" role="tablist" aria-label="三阶段成长路线">
+            <button type="button" role="tab" id="tab-phase-1" data-panel="panel-phase-1" aria-selected="true" focusgroupstart>第 1 个月 · 装防线</button>
+            <button type="button" role="tab" id="tab-phase-2" data-panel="panel-phase-2" aria-selected="false">第 2～4 个月 · 搭框架</button>
+            <button type="button" role="tab" id="tab-phase-3" data-panel="panel-phase-3" aria-selected="false">第 5 个月起 · 上市场</button>
+          </div>
+          <div class="tab-panels">
+            <div id="panel-phase-1" role="tabpanel" aria-labelledby="tab-phase-1" tabindex="0">
+              <div class="tabpanel-inner" id="phase-1-content"></div>
+            </div>
+            <div id="panel-phase-2" role="tabpanel" aria-labelledby="tab-phase-2" hidden="until-found">
+              <div class="tabpanel-inner" id="phase-2-content"></div>
+            </div>
+            <div id="panel-phase-3" role="tabpanel" aria-labelledby="tab-phase-3" hidden="until-found">
+              <div class="tabpanel-inner" id="phase-3-content"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="rhythm" class="section" aria-labelledby="rhythm-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">04 / 执行节奏</p>
+          <h2 id="rhythm-heading" class="section-title">每天、每周、每月的最小闭环</h2>
+          <p class="section-desc">不追求完美打卡，只守住周期节奏。勾选状态按当前自然日、周、月自动归档在本地。</p>
+        </div>
+        <p id="rhythm-period-info" class="section-meta"></p>
+        <div id="rhythm-grid" class="rhythm-grid"></div>
+      </div>
+    </section>
+
+    <section id="toolkit" class="section" aria-labelledby="toolkit-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">05 / 实操工作台</p>
+          <h2 id="toolkit-heading" class="section-title">五件本地优先的认知练习工具</h2>
+          <p class="section-desc">所有输入、回测、账本与笔记均实时保存在当前浏览器 localStorage，无需注册账号，也可随时导出为 JSON 或 Markdown。</p>
+        </div>
+        <div id="toolkit-tabs" class="tabs">
+          <div class="tablist scroller" focusgroup="tablist nomemory" role="tablist" aria-label="实操工作台工具">
+            <button type="button" role="tab" id="tab-tool-judgment" data-panel="panel-tool-judgment" aria-selected="true" focusgroupstart>判断日志</button>
+            <button type="button" role="tab" id="tab-tool-belief" data-panel="panel-tool-belief" aria-selected="false">观念拆解</button>
+            <button type="button" role="tab" id="tab-tool-solitude" data-panel="panel-tool-solitude" aria-selected="false">周日白纸复盘</button>
+            <button type="button" role="tab" id="tab-tool-business" data-panel="panel-tool-business" aria-selected="false">生意账本计算器</button>
+            <button type="button" role="tab" id="tab-tool-study" data-panel="panel-tool-study" aria-selected="false">30天题库与书单</button>
+          </div>
+          <div class="tab-panels">
+            <div id="panel-tool-judgment" role="tabpanel" aria-labelledby="tab-tool-judgment" tabindex="0">
+              <div class="tabpanel-inner" id="tool-judgment-root"></div>
+            </div>
+            <div id="panel-tool-belief" role="tabpanel" aria-labelledby="tab-tool-belief" hidden="until-found">
+              <div class="tabpanel-inner" id="tool-belief-root"></div>
+            </div>
+            <div id="panel-tool-solitude" role="tabpanel" aria-labelledby="tab-tool-solitude" hidden="until-found">
+              <div class="tabpanel-inner" id="tool-solitude-root"></div>
+            </div>
+            <div id="panel-tool-business" role="tabpanel" aria-labelledby="tab-tool-business" hidden="until-found">
+              <div class="tabpanel-inner" id="tool-business-root"></div>
+            </div>
+            <div id="panel-tool-study" role="tabpanel" aria-labelledby="tab-tool-study" hidden="until-found">
+              <div class="tabpanel-inner" id="tool-study-root"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pitfalls" class="section" aria-labelledby="pitfalls-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-kicker">06 / 避坑指南</p>
+          <h2 id="pitfalls-heading" class="section-title">三个最容易走偏的误区</h2>
+          <p class="section-desc">提升认知的副产品应当是更通透、更从容，而不是更犬儒、更焦虑或陷入虚假勤奋。</p>
+        </div>
+        <div id="pitfalls-grid" class="pitfalls-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p>所有练习记录仅保存在当前浏览器 localStorage，零上传、零追踪</p>
+      <div class="footer-actions">
+        <button type="button" class="btn-ghost" command="show-modal" commandfor="backup-dialog">数据备份与迁移</button>
+        <a href="#top">返回顶部</a>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="shield-dialog" class="modal-dialog" closedby="any" aria-labelledby="shield-dialog-title">
+    <div class="dialog-header">
+      <h1 id="shield-dialog-title">10 秒思维防弹衣</h1>
+      <form method="dialog" class="dialog-close-form">
+        <button type="submit" value="close" class="btn-icon" aria-label="关闭" autofocus>×</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label class="field-label" for="shield-event-input">刚让你愤怒、困惑或想立刻表态的事情</label>
+        <textarea id="shield-event-input" class="textarea" rows="3" placeholder="先写下客观发生了什么，不要急着贴标签或站队…"></textarea>
+      </div>
+      <div id="shield-checklist" class="shield-checklist"></div>
+    </div>
+    <div class="dialog-actions">
+      <button id="shield-to-judgment-btn" type="button" class="btn-primary">转为判断日志</button>
+      <button id="shield-to-solitude-btn" type="button" class="btn-secondary">转入白纸复盘</button>
+    </div>
+  </dialog>
+
+  <dialog id="backup-dialog" class="modal-dialog" closedby="any" aria-labelledby="backup-dialog-title">
+    <div class="dialog-header">
+      <h1 id="backup-dialog-title">数据备份与迁移</h1>
+      <form method="dialog" class="dialog-close-form">
+        <button type="submit" value="close" class="btn-icon" aria-label="关闭" autofocus>×</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <p class="section-desc">所有数据仅保存在当前浏览器 localStorage。更换设备、清理缓存前，可导出 JSON 备份随时恢复，或导出 Markdown 笔记存档。</p>
+      <div class="backup-grid">
+        <div class="backup-action-row">
+          <button id="export-json-btn" type="button" class="btn-primary">导出 JSON 备份</button>
+          <button id="export-md-btn" type="button" class="btn-secondary">导出 Markdown 笔记</button>
+        </div>
+        <div class="backup-action-row">
+          <input id="import-json-input" type="file" accept="application/json,.json" hidden>
+          <button id="import-json-btn" type="button" class="btn-secondary">导入 JSON 备份</button>
+          <button id="reset-data-btn" type="button" class="btn-danger">重置所有本地数据</button>
+        </div>
+      </div>
+      <div id="reset-confirm-box" class="reset-confirm-box" aria-hidden="true">
+        <p id="reset-confirm-msg">确定要清空所有本地练习记录吗？此操作无法撤销，建议先导出 JSON 备份。</p>
+        <div class="dialog-actions">
+          <button id="reset-confirm-yes" type="button" class="btn-danger" aria-describedby="reset-confirm-msg">确认重置</button>
+          <button id="reset-confirm-cancel" type="button" class="btn-ghost">取消</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
