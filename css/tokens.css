@@ -31,10 +31,16 @@
   --backdrop-light: rgba(28, 27, 24, 0.42);
   --paper-wash-light: rgba(184, 74, 39, 0.025);
   --paper-wash-2-light: rgba(39, 93, 82, 0.022);
+  --shadow-xs-light: 0 1px 2px rgba(28, 27, 24, 0.08);
   --shadow-popover-light: 0 12px 32px -12px rgba(28, 27, 24, 0.18), 0 2px 6px rgba(28, 27, 24, 0.06);
   --shadow-dialog-light: 0 24px 64px -16px rgba(28, 27, 24, 0.28), 0 4px 12px rgba(28, 27, 24, 0.08);
   --scrollbar-track-light: #efece4;
   --scrollbar-thumb-light: #736e64;
+  --heat-0-light: #ebe7de;
+  --heat-1-light: #bdd9d0;
+  --heat-2-light: #5f9a8c;
+  --heat-3-light: #275d52;
+  --heat-border-light: rgba(28, 27, 24, 0.09);
 
   /* Raw Palette — Dark (Deep Charcoal Desk) */
   --bg-canvas-dark: #151412;
@@ -61,10 +67,16 @@
   --backdrop-dark: rgba(8, 8, 7, 0.68);
   --paper-wash-dark: rgba(224, 120, 85, 0.035);
   --paper-wash-2-dark: rgba(88, 168, 150, 0.025);
+  --shadow-xs-dark: 0 1px 2px rgba(0, 0, 0, 0.42);
   --shadow-popover-dark: 0 16px 40px -12px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(242, 239, 233, 0.08);
   --shadow-dialog-dark: 0 28px 72px -12px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(242, 239, 233, 0.08);
   --scrollbar-track-dark: #1f1d1a;
   --scrollbar-thumb-dark: #8a8377;
+  --heat-0-dark: #2a2723;
+  --heat-1-dark: #284b44;
+  --heat-2-dark: #3e7c6f;
+  --heat-3-dark: #58a896;
+  --heat-border-dark: rgba(242, 239, 233, 0.09);
 
   /* Semantic Defaults (fallback base) */
   --bg-canvas: var(--bg-canvas-light);
@@ -91,10 +103,16 @@
   --backdrop: var(--backdrop-light);
   --paper-wash: var(--paper-wash-light);
   --paper-wash-2: var(--paper-wash-2-light);
+  --shadow-xs: var(--shadow-xs-light);
   --shadow-popover: var(--shadow-popover-light);
   --shadow-dialog: var(--shadow-dialog-light);
   --scrollbar-track: var(--scrollbar-track-light);
   --scrollbar-thumb: var(--scrollbar-thumb-light);
+  --heat-0: var(--heat-0-light);
+  --heat-1: var(--heat-1-light);
+  --heat-2: var(--heat-2-light);
+  --heat-3: var(--heat-3-light);
+  --heat-border: var(--heat-border-light);
 
   /* Typography */
   --font-serif: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
@@ -194,10 +212,16 @@
       --backdrop: var(--backdrop-dark);
       --paper-wash: var(--paper-wash-dark);
       --paper-wash-2: var(--paper-wash-2-dark);
+      --shadow-xs: var(--shadow-xs-dark);
       --shadow-popover: var(--shadow-popover-dark);
       --shadow-dialog: var(--shadow-dialog-dark);
       --scrollbar-track: var(--scrollbar-track-dark);
       --scrollbar-thumb: var(--scrollbar-thumb-dark);
+      --heat-0: var(--heat-0-dark);
+      --heat-1: var(--heat-1-dark);
+      --heat-2: var(--heat-2-dark);
+      --heat-3: var(--heat-3-dark);
+      --heat-border: var(--heat-border-dark);
     }
   }
 
@@ -226,10 +250,16 @@
     --backdrop: var(--backdrop-dark);
     --paper-wash: var(--paper-wash-dark);
     --paper-wash-2: var(--paper-wash-2-dark);
+    --shadow-xs: var(--shadow-xs-dark);
     --shadow-popover: var(--shadow-popover-dark);
     --shadow-dialog: var(--shadow-dialog-dark);
     --scrollbar-track: var(--scrollbar-track-dark);
     --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    --heat-0: var(--heat-0-dark);
+    --heat-1: var(--heat-1-dark);
+    --heat-2: var(--heat-2-dark);
+    --heat-3: var(--heat-3-dark);
+    --heat-border: var(--heat-border-dark);
   }
 
   :root:has(> head > meta[name="color-scheme"][content="light"]) {
@@ -257,10 +287,16 @@
     --backdrop: var(--backdrop-light);
     --paper-wash: var(--paper-wash-light);
     --paper-wash-2: var(--paper-wash-2-light);
+    --shadow-xs: var(--shadow-xs-light);
     --shadow-popover: var(--shadow-popover-light);
     --shadow-dialog: var(--shadow-dialog-light);
     --scrollbar-track: var(--scrollbar-track-light);
     --scrollbar-thumb: var(--scrollbar-thumb-light);
+    --heat-0: var(--heat-0-light);
+    --heat-1: var(--heat-1-light);
+    --heat-2: var(--heat-2-light);
+    --heat-3: var(--heat-3-light);
+    --heat-border: var(--heat-border-light);
   }
 }
 
@@ -291,10 +327,16 @@
     --backdrop: light-dark(var(--backdrop-light), var(--backdrop-dark));
     --paper-wash: light-dark(var(--paper-wash-light), var(--paper-wash-dark));
     --paper-wash-2: light-dark(var(--paper-wash-2-light), var(--paper-wash-2-dark));
+    --shadow-xs: light-dark(var(--shadow-xs-light), var(--shadow-xs-dark));
     --shadow-popover: light-dark(var(--shadow-popover-light), var(--shadow-popover-dark));
     --shadow-dialog: light-dark(var(--shadow-dialog-light), var(--shadow-dialog-dark));
     --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
     --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    --heat-0: light-dark(var(--heat-0-light), var(--heat-0-dark));
+    --heat-1: light-dark(var(--heat-1-light), var(--heat-1-dark));
+    --heat-2: light-dark(var(--heat-2-light), var(--heat-2-dark));
+    --heat-3: light-dark(var(--heat-3-light), var(--heat-3-dark));
+    --heat-border: light-dark(var(--heat-border-light), var(--heat-border-dark));
   }
 }
 
@@ -391,7 +433,13 @@
     --border-strong: CanvasText;
     --border-control: ButtonBorder;
     --header-bg: Canvas;
+    --shadow-xs: none;
     --shadow-popover: none;
     --shadow-dialog: none;
+    --heat-0: Canvas;
+    --heat-1: ButtonFace;
+    --heat-2: Highlight;
+    --heat-3: Highlight;
+    --heat-border: CanvasText;
   }
 }

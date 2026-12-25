@@ -1,11 +1,13 @@
 import {
   MODULES,
+  PHASE_META,
   PITFALLS,
   PRINCIPLES,
   RHYTHM_GROUPS,
   ROADMAP_PHASES,
 } from './data.js';
 import {
+  computeInsights,
   computeStats,
   escapeHTML,
   getPeriodKeys,
@@ -19,18 +21,26 @@ const TOOL_LABELS = {
   belief: '观念拆解',
   solitude: '周日白纸复盘',
   business: '生意账本计算器',
+  field: '市场与访谈',
   study: '30天题库与书单',
 };
 
 let activeModuleFilter = 'all';
 let searchQuery = '';
+let activeCheckinGroup = 'daily';
 let sectionsBound = false;
+const todayNoteDrafts = new Map();
 
-export function renderHeroStats() {
+function getBucketKey(groupId) {
+  if (groupId === 'daily') return 'day';
+  if (groupId === 'weekly') return 'week';
+  return 'month';
+}
+
+function renderLegacyHeroStats(state) {
   const container = document.getElementById('hero-stats');
   if (!container) return;
 
-  const state = loadState();
   const stats = computeStats(state);
   const dueHint = stats.dueJudgments > 0 ? '待回测判断（已到期）' : '待回测判断';
 
@@ -52,6 +62,257 @@ export function renderHeroStats() {
       <div class="stat-label">已拆解观念 / 生意</div>
     </div>
   `;
+}
+
+function renderPhaseBar(insights) {
+  const bar = document.getElementById('workspace-phase-bar');
+  if (!bar) return;
+
+  const activeMeta =
+    PHASE_META.find((p) => p.id === insights.currentPhase) || PHASE_META[0];
+  const options = PHASE_META.map(
+    (p) =>
+      `<option value="${p.id}"${p.id === insights.currentPhase ? ' selected' : ''}>${escapeHTML(p.short)}</option>`,
+  ).join('');
+
+  bar.innerHTML = `
+    <div class="phase-bar-meta">
+      <span class="phase-day-badge">第 ${insights.dayNumber} 天</span>
+      <select id="workspace-phase-select" class="select select-sm" aria-label="切换当前成长阶段">
+        ${options}
+      </select>
+      <span class="phase-focus-text">${escapeHTML(activeMeta.focus)}</span>
+    </div>
+    <button type="button" class="btn-ghost btn-sm" data-switch-view="guide">查看手册</button>
+  `;
+}
+
+function renderDueReviewBanner(state, dayKey) {
+  const banner = document.getElementById('due-review-banner');
+  if (!banner) return;
+
+  const dueJudgments = (Array.isArray(state.judgments) ? state.judgments : [])
+    .filter((j) => j.status !== 'reviewed' && j.reviewDueAt && j.reviewDueAt <= dayKey)
+    .sort((a, b) => String(a.reviewDueAt).localeCompare(String(b.reviewDueAt)));
+
+  if (!dueJudgments.length) {
+    banner.hidden = true;
+    banner.innerHTML = '';
+    return;
+  }
+
+  const firstDue = dueJudgments[0];
+  const titleText = firstDue.title || '未命名判断';
+
+  banner.hidden = false;
+  banner.innerHTML = `
+    <div class="due-banner-copy">
+      <strong>有 ${dueJudgments.length} 条判断到期可回测</strong>
+      <span>最早到期：${escapeHTML(titleText)}（${escapeHTML(firstDue.reviewDueAt)}）</span>
+    </div>
+    <button type="button" class="btn-primary btn-sm" data-open-review="${escapeHTML(firstDue.id)}">立即回测 →</button>
+  `;
+}
+
+function renderTodayFocusCard(state, insights, keys) {
+  const card = document.getElementById('today-focus-card');
+  if (!card) return;
+
+  // Preserve in-progress note text when re-rendering on unrelated updates (e.g. rhythm check)
+  const existingTextarea = card.querySelector('#today-question-note');
+  const shouldRestoreFocus =
+    existingTextarea && document.activeElement === existingTextarea;
+  const activeQid = existingTextarea?.dataset.questionId || '';
+  if (existingTextarea && activeQid) {
+    todayNoteDrafts.set(activeQid, existingTextarea.value);
+  }
+
+  const q = insights.todayQuestion;
+  const allQuestionsDone = Object.values(state.questionNotes || {}).filter((n) => n?.done).length >= 30;
+  let questionHTML = '';
+  if (q) {
+    const savedEntry = state.questionNotes?.[q.id];
+    const draftVal = todayNoteDrafts.has(q.id)
+      ? todayNoteDrafts.get(q.id)
+      : savedEntry?.note || '';
+
+    questionHTML = `
+      <div class="today-question-box">
+        <div class="entry-header">
+          <div>
+            <div class="field-label">今日一题（#1 切身利益）</div>
+            <div class="today-question-meta">Day ${q.day} · ${escapeHTML(q.category)}${allQuestionsDone ? ' · 全部 30 题已完成，循环复习' : ''}</div>
+          </div>
+          <button type="button" class="btn-ghost btn-sm" data-tool="study">去完整题库</button>
+        </div>
+        <p class="today-question-text">${escapeHTML(q.question)}</p>
+        <p class="today-question-meta">${escapeHTML(q.angle)}</p>
+        <div class="today-note-row">
+          <textarea id="today-question-note" class="textarea" rows="2" data-question-id="${escapeHTML(q.id)}" placeholder="写下 3 条关键影响变量或你的初步结论…">${escapeHTML(draftVal)}</textarea>
+          <div class="today-note-actions">
+            <button type="button" class="btn-secondary btn-sm" data-save-today-question="${escapeHTML(q.id)}">保存并标记已研究</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const currentGroup =
+    RHYTHM_GROUPS.find((g) => g.id === activeCheckinGroup) || RHYTHM_GROUPS[0];
+  const bucket = getBucketKey(currentGroup.id);
+  const periodKey = keys[`${bucket}Key`];
+  const checkedSet = new Set(state.rhythmChecks?.[bucket]?.[periodKey] || []);
+  const done = currentGroup.items.filter((item) => checkedSet.has(item.id)).length;
+  const total = currentGroup.items.length;
+
+  const switcherHTML = RHYTHM_GROUPS.map((group) => {
+    const isActive = group.id === currentGroup.id;
+    const shortLabel = group.id === 'daily' ? '日' : group.id === 'weekly' ? '周' : '月';
+    return `<button type="button" class="chip${isActive ? ' is-active' : ''}" data-checkin-group="${escapeHTML(group.id)}" aria-pressed="${isActive ? 'true' : 'false'}">${shortLabel}</button>`;
+  }).join('');
+
+  const itemsHTML = currentGroup.items
+    .map(
+      (item) => `
+        <label class="today-checkin-item checkbox-row">
+          <input type="checkbox" class="rhythm-check" data-rhythm-bucket="${bucket}" data-rhythm-item="${escapeHTML(item.id)}"${checkedSet.has(item.id) ? ' checked' : ''}>
+          <span>${escapeHTML(item.title)}</span>
+        </label>
+      `,
+    )
+    .join('');
+
+  card.innerHTML = `
+    ${questionHTML}
+    <div class="today-checkins">
+      <div class="entry-header">
+        <div>
+          <div class="field-label">当前周期最小打卡</div>
+          <span class="today-question-meta">${escapeHTML(currentGroup.title)} · 已完成 ${done} / ${total}</span>
+        </div>
+        <div class="today-checkin-tabs" role="group" aria-label="切换打卡周期">
+          ${switcherHTML}
+        </div>
+      </div>
+      <div class="today-checkin-list">
+        ${itemsHTML}
+      </div>
+    </div>
+  `;
+
+  if (shouldRestoreFocus && q && activeQid === q.id) {
+    const nextTextarea = card.querySelector('#today-question-note');
+    if (nextTextarea) {
+      nextTextarea.focus();
+      const len = nextTextarea.value.length;
+      nextTextarea.setSelectionRange(len, len);
+    }
+  }
+}
+
+function renderCognitiveHealthCard(insights) {
+  const card = document.getElementById('cognitive-health-card');
+  if (!card) return;
+
+  const accuracyText =
+    insights.accuracyPct !== null ? `${insights.accuracyPct}%` : '—';
+  const accuracySub =
+    insights.reviewedDecided > 0
+      ? `准确 ${insights.strictAccurate} · 部分 ${insights.partialAccurate}`
+      : '复盘后自动计算';
+
+  const biasHTML = insights.topBiases.length
+    ? `<div class="bias-list">
+        ${insights.topBiases
+          .map(
+            (b) => `
+              <div class="bias-row">
+                <span class="bias-label">${escapeHTML(b.tag)}</span>
+                <div class="bias-bar-track" aria-hidden="true">
+                  <div class="bias-bar-fill" style="width: ${b.pct}%;"></div>
+                </div>
+                <span class="bias-count">${b.count} 次</span>
+              </div>
+            `,
+          )
+          .join('')}
+      </div>`
+    : `<p class="empty-state health-empty">复盘 1 条判断并贴上偏差标签后自动生成排行</p>`;
+
+  const heatmapCellsHTML = insights.heatmap
+    .map(
+      (cell) =>
+        `<span class="heatmap-cell" data-level="${cell.level}" title="${escapeHTML(cell.label)}"></span>`,
+    )
+    .join('');
+
+  const activeTotal84 = insights.heatmap.filter((c) => c.count > 0).length;
+
+  card.innerHTML = `
+    <div class="entry-header">
+      <div>
+        <div class="field-label">认知体检面板</div>
+        <span class="today-question-meta">近 14 天活跃 ${insights.activeDaysLast14} 天</span>
+      </div>
+    </div>
+    <div class="health-kpis">
+      <div class="health-kpi">
+        <div class="stat-value">${escapeHTML(accuracyText)}</div>
+        <div class="stat-label">判断准确率</div>
+        <div class="today-question-meta">${escapeHTML(accuracySub)}</div>
+      </div>
+      <div class="health-kpi">
+        <div class="stat-value">${insights.reviewedCount} / ${insights.pendingCount}</div>
+        <div class="stat-label">已复盘 / 待回测</div>
+        <div class="today-question-meta">${insights.dueCount > 0 ? `${insights.dueCount} 条已到期` : '暂无逾期'}</div>
+      </div>
+      <div class="health-kpi">
+        <div class="stat-value">${insights.activeWeekStreak} 周</div>
+        <div class="stat-label">连续活跃周</div>
+        <div class="today-question-meta">近 12 周活跃 ${activeTotal84} 天</div>
+      </div>
+    </div>
+    <div class="bias-section">
+      <div class="field-label">高频认知偏差排行</div>
+      ${biasHTML}
+    </div>
+    <div class="heatmap-section">
+      <div class="heatmap-header">
+        <span class="field-label">近 12 周认知复利热力图</span>
+        <span class="heatmap-legend" aria-hidden="true">
+          <span>少</span>
+          <span class="heatmap-legend-cells">
+            <span class="heatmap-cell" data-level="0"></span>
+            <span class="heatmap-cell" data-level="1"></span>
+            <span class="heatmap-cell" data-level="2"></span>
+            <span class="heatmap-cell" data-level="3"></span>
+          </span>
+          <span>多</span>
+        </span>
+      </div>
+      <div class="heatmap-scroll">
+        <div class="heatmap-grid" role="img" aria-label="近 12 周共 84 天认知复利热力图，其中 ${activeTotal84} 天有记录">
+          ${heatmapCellsHTML}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderWorkspaceTop(state = loadState()) {
+  const keys = getPeriodKeys();
+  const insights = computeInsights(state);
+
+  renderPhaseBar(insights);
+  renderDueReviewBanner(state, keys.dayKey);
+  renderTodayFocusCard(state, insights, keys);
+  renderCognitiveHealthCard(insights);
+  renderLegacyHeroStats(state);
+  syncSectionCheckboxes(state);
+}
+
+export function renderHeroStats() {
+  renderWorkspaceTop();
 }
 
 function renderModules(onNavigateToTool, onOpenShield) {
@@ -447,14 +708,13 @@ function renderRoadmap(onNavigateToTool, onOpenShield) {
   }
 }
 
-function getBucketKey(groupId) {
-  if (groupId === 'daily') return 'day';
-  if (groupId === 'weekly') return 'week';
-  return 'month';
-}
-
 function updateRhythmProgressUI(state) {
   const keys = getPeriodKeys();
+  const info = document.getElementById('rhythm-period-info');
+  if (info) {
+    info.textContent = `当前周期：今日 ${keys.dayKey} · 本周 ${keys.weekKey} · 本月 ${keys.monthKey}（勾选按日/周/月自动归档，零压力不惩罚）`;
+  }
+
   for (const group of RHYTHM_GROUPS) {
     const bucket = getBucketKey(group.id);
     const periodKey = keys[`${bucket}Key`];
@@ -540,20 +800,23 @@ function renderRhythm() {
   grid.addEventListener('change', (event) => {
     const checkbox = event.target.closest('input[data-rhythm-item]');
     if (!checkbox) return;
-    const bucket = checkbox.dataset.rhythmBucket;
-    const itemId = checkbox.dataset.rhythmItem;
-    const latestKeys = getPeriodKeys();
-    const periodKey = latestKeys[`${bucket}Key`];
+    toggleRhythmItem(checkbox.dataset.rhythmBucket, checkbox.dataset.rhythmItem, checkbox.checked);
+  });
+}
 
-    updateState((draft) => {
-      const currentList = new Set(draft.rhythmChecks[bucket][periodKey] || []);
-      if (checkbox.checked) {
-        currentList.add(itemId);
-      } else {
-        currentList.delete(itemId);
-      }
-      draft.rhythmChecks[bucket][periodKey] = Array.from(currentList);
-    });
+function toggleRhythmItem(bucket, itemId, isChecked) {
+  if (!bucket || !itemId) return;
+  const latestKeys = getPeriodKeys();
+  const periodKey = latestKeys[`${bucket}Key`];
+
+  updateState((draft) => {
+    const currentList = new Set(draft.rhythmChecks[bucket][periodKey] || []);
+    if (isChecked) {
+      currentList.add(itemId);
+    } else {
+      currentList.delete(itemId);
+    }
+    draft.rhythmChecks[bucket][periodKey] = Array.from(currentList);
   });
 }
 
@@ -583,7 +846,96 @@ function syncSectionCheckboxes(state) {
   updateRhythmProgressUI(state);
 }
 
-export function initSections({ onNavigateToTool, onOpenShield } = {}) {
+function wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwitchView } = {}) {
+  const phaseBar = document.getElementById('workspace-phase-bar');
+  if (phaseBar) {
+    phaseBar.addEventListener('change', (event) => {
+      const select = event.target.closest('#workspace-phase-select');
+      if (!select) return;
+      const nextPhase = Number(select.value);
+      if (nextPhase !== 1 && nextPhase !== 2 && nextPhase !== 3) return;
+      updateState((draft) => {
+        draft.profile.currentPhase = nextPhase;
+      });
+    });
+
+    phaseBar.addEventListener('click', (event) => {
+      const switchBtn = event.target.closest('button[data-switch-view]');
+      if (!switchBtn) return;
+      onSwitchView?.(switchBtn.dataset.switchView);
+    });
+  }
+
+  const dueBanner = document.getElementById('due-review-banner');
+  if (dueBanner) {
+    dueBanner.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-open-review]');
+      if (!btn) return;
+      onOpenJudgmentReview?.(btn.dataset.openReview);
+    });
+  }
+
+  const todayCard = document.getElementById('today-focus-card');
+  if (todayCard) {
+    todayCard.addEventListener('input', (event) => {
+      const textarea = event.target.closest('#today-question-note');
+      if (!textarea) return;
+      const qId = textarea.dataset.questionId;
+      if (qId) {
+        todayNoteDrafts.set(qId, textarea.value);
+      }
+    });
+
+    todayCard.addEventListener('change', (event) => {
+      const checkbox = event.target.closest('input[data-rhythm-item]');
+      if (!checkbox) return;
+      toggleRhythmItem(
+        checkbox.dataset.rhythmBucket,
+        checkbox.dataset.rhythmItem,
+        checkbox.checked,
+      );
+    });
+
+    todayCard.addEventListener('click', (event) => {
+      const toolBtn = event.target.closest('button[data-tool]');
+      if (toolBtn) {
+        onNavigateToTool?.(toolBtn.dataset.tool);
+        return;
+      }
+
+      const periodBtn = event.target.closest('button[data-checkin-group]');
+      if (periodBtn) {
+        activeCheckinGroup = periodBtn.dataset.checkinGroup;
+        const state = loadState();
+        renderTodayFocusCard(state, computeInsights(state), getPeriodKeys());
+        return;
+      }
+
+      const saveBtn = event.target.closest('button[data-save-today-question]');
+      if (saveBtn) {
+        const qId = saveBtn.dataset.saveTodayQuestion;
+        const textarea = todayCard.querySelector('#today-question-note');
+        const noteText = textarea ? textarea.value : '';
+        todayNoteDrafts.delete(qId);
+        const { dayKey } = getPeriodKeys();
+        updateState((draft) => {
+          draft.questionNotes[qId] = {
+            note: noteText,
+            done: true,
+            updatedAt: dayKey,
+          };
+        });
+      }
+    });
+  }
+}
+
+export function initSections({
+  onNavigateToTool,
+  onOpenShield,
+  onOpenJudgmentReview,
+  onSwitchView,
+} = {}) {
   if (sectionsBound) return;
   sectionsBound = true;
 
@@ -594,11 +946,16 @@ export function initSections({ onNavigateToTool, onOpenShield } = {}) {
   renderRoadmap(onNavigateToTool, onOpenShield);
   renderRhythm();
   renderPitfalls();
-  renderHeroStats();
+  wireWorkspaceListeners({ onNavigateToTool, onOpenJudgmentReview, onSwitchView });
+  renderWorkspaceTop();
 
   window.addEventListener('cognitive-os:change', (event) => {
     const nextState = event.detail?.state || loadState();
-    syncSectionCheckboxes(nextState);
-    renderHeroStats();
+    renderWorkspaceTop(nextState);
+  });
+
+  window.addEventListener('cognitive-os:reload', () => {
+    todayNoteDrafts.clear();
+    renderWorkspaceTop(loadState());
   });
 }

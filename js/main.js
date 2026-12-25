@@ -1,12 +1,34 @@
-import { STORAGE_KEY, loadState } from './storage.js';
-import { initSections, renderHeroStats } from './sections.js';
-import { initUI, activateTab, showToast } from './ui.js';
+import { STORAGE_KEY, getPeriodKeys, loadState, updateState } from './storage.js';
+import {
+  filterPrinciplesByModule,
+  initSections,
+  renderWorkspaceTop,
+} from './sections.js';
+import { activateTab, initUI, setActiveView, showToast } from './ui.js';
 import {
   initToolkit,
+  openJudgmentReview,
+  openQuestionById,
+  prefillBeliefDraft,
+  prefillFieldDraft,
   prefillJudgmentDraft,
   prefillSolitudeDraft,
   renderToolkit,
+  resetToolkitUIState,
 } from './toolkit.js';
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function addDaysKey(dateKey, days) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ''));
+  const base = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date();
+  base.setDate(base.getDate() + days);
+  return `${base.getFullYear()}-${pad2(base.getMonth() + 1)}-${pad2(base.getDate())}`;
+}
 
 function scrollToSection(id) {
   const target = document.getElementById(id);
@@ -20,12 +42,18 @@ function scrollToSection(id) {
 
 function navigateToTool(toolKey) {
   if (!toolKey) return;
-  const tabId = `tab-tool-${toolKey}`;
-  activateTab('toolkit-tabs', tabId);
-  scrollToSection('toolkit');
+  setActiveView('workspace', { scroll: false });
+  activateTab('toolkit-tabs', `tab-tool-${toolKey}`, { scroll: false });
+  window.requestAnimationFrame(() => scrollToSection('toolkit'));
 }
 
-function openShieldDialog() {
+function navigateToGuide(sectionId) {
+  setActiveView('guide', { scroll: false });
+  const targetId = sectionId || 'guide-top';
+  window.requestAnimationFrame(() => scrollToSection(targetId));
+}
+
+function openShieldDialog(prefillText = '') {
   const dialog = document.getElementById('shield-dialog');
   if (!dialog) return;
   if (typeof dialog.showModal === 'function') {
@@ -35,38 +63,166 @@ function openShieldDialog() {
   } else {
     dialog.setAttribute('open', '');
   }
+
+  if (prefillText) {
+    const input = document.getElementById('shield-event-input');
+    if (input) {
+      input.value = prefillText;
+      window.requestAnimationFrame(() => input.focus({ preventScroll: true }));
+    }
+  }
+}
+
+function jumpToPrinciple(principleId) {
+  const idNum = Number(principleId);
+  if (!Number.isFinite(idNum)) return;
+
+  setActiveView('guide', { scroll: false });
+
+  const searchInput = document.getElementById('principle-search');
+  if (searchInput && searchInput.value) {
+    searchInput.value = '';
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  filterPrinciplesByModule('all');
+
+  window.requestAnimationFrame(() => {
+    const detail = document.querySelector(`#principles-list details[data-id="${idNum}"]`);
+    if (detail) {
+      detail.open = true;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      detail.scrollIntoView({
+        behavior: reducedMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+      detail.querySelector('summary')?.focus({ preventScroll: true });
+    } else {
+      scrollToSection('principles');
+    }
+  });
+}
+
+function jumpToQuestion(qId) {
+  if (!qId) return;
+  setActiveView('workspace', { scroll: false });
+  activateTab('toolkit-tabs', 'tab-tool-study', { scroll: false });
+  window.requestAnimationFrame(() => {
+    openQuestionById(qId);
+  });
+}
+
+function handleOpenJudgmentReview(id) {
+  if (!id) return;
+  setActiveView('workspace', { scroll: false });
+  activateTab('toolkit-tabs', 'tab-tool-judgment', { scroll: false });
+  window.requestAnimationFrame(() => {
+    openJudgmentReview(id);
+  });
+}
+
+function handleQuickCapture(mode, text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return;
+
+  if (mode === 'judgment') {
+    const today = getPeriodKeys().dayKey;
+    const due = addDaysKey(today, 60);
+    const title = trimmed.length > 36 ? trimmed.slice(0, 36) : trimmed;
+
+    updateState((draft) => {
+      draft.judgments.unshift({
+        id: `judgment-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        title,
+        category: '选择',
+        thesis: trimmed,
+        reasoning: '',
+        predictedAt: today,
+        reviewDueAt: due,
+        status: 'pending',
+        outcome: '',
+        accuracy: '',
+        biases: [],
+        reviewNote: '',
+        reviewedAt: '',
+        isSample: false,
+      });
+    });
+
+    window.dispatchEvent(new CustomEvent('cognitive-os:judgment-added'));
+    showToast('已速记为判断（60 天后回测）');
+    return;
+  }
+
+  if (mode === 'belief') {
+    navigateToTool('belief');
+    window.requestAnimationFrame(() => prefillBeliefDraft(trimmed));
+    return;
+  }
+
+  if (mode === 'field') {
+    navigateToTool('field');
+    window.requestAnimationFrame(() => prefillFieldDraft(trimmed));
+    return;
+  }
+
+  if (mode === 'shield') {
+    openShieldDialog(trimmed);
+  }
+}
+
+function registerServiceWorker() {
+  if (
+    'serviceWorker' in navigator &&
+    (location.protocol === 'https:' ||
+      location.hostname === 'localhost' ||
+      location.hostname === '127.0.0.1')
+  ) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
 }
 
 function bootstrap() {
   initUI({
     onDraftToJudgment(text) {
       navigateToTool('judgment');
-      prefillJudgmentDraft(text);
+      window.requestAnimationFrame(() => prefillJudgmentDraft(text));
     },
     onDraftToSolitude(text) {
       navigateToTool('solitude');
-      prefillSolitudeDraft(text);
+      window.requestAnimationFrame(() => prefillSolitudeDraft(text));
     },
+    onQuickCapture: handleQuickCapture,
+    onNavigateToTool: navigateToTool,
+    onNavigateToGuide: navigateToGuide,
+    onJumpToPrinciple: jumpToPrinciple,
+    onJumpToQuestion: jumpToQuestion,
   });
 
   initSections({
     onNavigateToTool: navigateToTool,
-    onOpenShield: openShieldDialog,
+    onOpenShield: () => openShieldDialog(),
+    onOpenJudgmentReview: handleOpenJudgmentReview,
+    onSwitchView: (view) => setActiveView(view, { scroll: true }),
   });
 
   initToolkit({
     activateToolTab(toolKey) {
       if (!toolKey) return;
-      activateTab('toolkit-tabs', `tab-tool-${toolKey}`);
+      setActiveView('workspace', { scroll: false });
+      activateTab('toolkit-tabs', `tab-tool-${toolKey}`, { scroll: false });
     },
   });
 
   window.addEventListener('cognitive-os:change', () => {
-    renderHeroStats();
+    renderWorkspaceTop();
   });
 
   window.addEventListener('cognitive-os:reload', () => {
-    renderHeroStats();
+    renderWorkspaceTop();
+    resetToolkitUIState();
     renderToolkit();
   });
 
@@ -80,6 +236,8 @@ function bootstrap() {
       }
     }
   });
+
+  registerServiceWorker();
 }
 
 if (document.readyState === 'loading') {

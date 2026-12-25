@@ -3,6 +3,8 @@ import {
   BIAS_TAGS,
   BIOGRAPHY_TEMPLATE,
   BUSINESS_PRESETS,
+  INTERVIEW_TYPES,
+  MARKET_CHANNELS,
   READING_LIST,
   THIRTY_DAY_QUESTIONS,
 } from './data.js';
@@ -31,6 +33,10 @@ let editingBeliefId = null;
 
 let questionCategoryFilter = '全部';
 const openQuestionNoteIds = new Set();
+const noteTimers = new Map();
+
+let fieldSubtab = 'market';
+let activeInterviewTypeId = INTERVIEW_TYPES[0]?.id || 'older10';
 
 const solitudeTimer = {
   durationMinutes: 120,
@@ -173,11 +179,25 @@ function buildJudgmentICS(item) {
   ].join('\r\n');
 }
 
-async function copyToClipboard(text) {
+function escapeSelectorValue(value) {
+  const str = String(value ?? '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(str);
+  }
+  return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function scrollSmoothOrAuto(el, block = 'center') {
+  if (!el) return;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block });
+}
+
+async function copyToClipboard(text, successMessage = '已复制传记四栏 Markdown 模板') {
   try {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
       await navigator.clipboard.writeText(text);
-      showToast('已复制传记四栏 Markdown 模板');
+      showToast(successMessage);
       return;
     }
   } catch {
@@ -193,9 +213,9 @@ async function copyToClipboard(text) {
   fallback.select();
   try {
     document.execCommand('copy');
-    showToast('已复制传记四栏 Markdown 模板');
+    showToast(successMessage);
   } catch {
-    showToast('自动复制失败，请手动选中模板内容复制');
+    showToast('自动复制失败，请手动选中内容复制');
   } finally {
     fallback.remove();
   }
@@ -579,6 +599,10 @@ function bindJudgmentEvents() {
       renderJudgmentList();
       showToast('已删除该条判断记录');
     }
+  });
+
+  window.addEventListener('cognitive-os:judgment-added', () => {
+    renderJudgmentList();
   });
 }
 
@@ -1657,7 +1681,6 @@ function bindStudyEvents() {
   const root = document.getElementById('tool-study-root');
   if (!root) return;
 
-  const noteTimers = new Map();
   const findByAttr = (attr, value) => {
     const safeVal = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(value) : value;
     return root.querySelector(`[${attr}="${safeVal}"]`);
@@ -1770,6 +1793,481 @@ function bindStudyEvents() {
 }
 
 /* ==========================================================================
+   Tool 6: 《市场检验与访谈录》（#4 / #10 / #15）
+   ========================================================================== */
+
+const INTERVIEW_TYPE_MAP = new Map(INTERVIEW_TYPES.map((t) => [t.id, t]));
+
+function getActiveInterviewType() {
+  return INTERVIEW_TYPE_MAP.get(activeInterviewTypeId) || INTERVIEW_TYPES[0];
+}
+
+function renderMarketList() {
+  const listEl = document.getElementById('market-list');
+  const summaryEl = document.getElementById('market-summary-grid');
+  if (!listEl) return;
+
+  const tests = loadState().marketTests || [];
+  let totalCost = 0;
+  let totalRevenue = 0;
+  let totalHours = 0;
+  for (const item of tests) {
+    totalCost += Number.isFinite(Number(item.cost)) ? Math.max(0, Number(item.cost)) : 0;
+    totalRevenue += Number.isFinite(Number(item.revenue)) ? Math.max(0, Number(item.revenue)) : 0;
+    totalHours += Number.isFinite(Number(item.hours)) ? Math.max(0, Number(item.hours)) : 0;
+  }
+  const netProfit = totalRevenue - totalCost;
+  const avgHourly = totalHours > 0 && Number.isFinite(netProfit / totalHours) ? netProfit / totalHours : null;
+
+  if (summaryEl) {
+    const netColor = netProfit >= 0 ? 'var(--jade)' : 'var(--danger)';
+    const netPrefix = netProfit > 0 ? '+' : '';
+    summaryEl.innerHTML = `
+      <div class="kpi-card">
+        <span class="kpi-label">累计检验次数</span>
+        <span class="kpi-value">${tests.length}</span>
+        <span class="kpi-sub">原则 #15 实战反馈</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">总投入成本</span>
+        <span class="kpi-value">${escapeHTML(formatYuan(totalCost))}</span>
+        <span class="kpi-sub">总投入 ${escapeHTML(Number(totalHours.toFixed(1)))} 小时</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">总真实收入</span>
+        <span class="kpi-value">${escapeHTML(formatYuan(totalRevenue))}</span>
+        <span class="kpi-sub">陌生人真实付费</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">净收益 / 回报</span>
+        <span class="kpi-value" style="color: ${netColor};">${escapeHTML(`${netPrefix}${formatYuan(netProfit)}`)}</span>
+        <span class="kpi-sub">${avgHourly !== null ? `平均时薪 ${escapeHTML(formatYuan(avgHourly, 0))}/时` : '填入工时后显示时薪'}</span>
+      </div>
+    `;
+  }
+
+  if (!tests.length) {
+    listEl.innerHTML = '<p class="empty-state">暂无市场检验记录。先定一个低成本、可交付的小闭环，看看市场愿为什么掏钱。</p>';
+    return;
+  }
+
+  listEl.innerHTML = tests
+    .map((item) => {
+      const cost = Number.isFinite(Number(item.cost)) ? Math.max(0, Number(item.cost)) : 0;
+      const revenue = Number.isFinite(Number(item.revenue)) ? Math.max(0, Number(item.revenue)) : 0;
+      const hours = Number.isFinite(Number(item.hours)) ? Math.max(0, Number(item.hours)) : 0;
+      const net = revenue - cost;
+      const hourly = hours > 0 && Number.isFinite(net / hours) ? net / hours : null;
+      const netColor = net >= 0 ? 'var(--jade)' : 'var(--danger)';
+      const netText = `${net > 0 ? '+' : ''}${formatYuan(net)}`;
+      const paidText = item.marketPaid || item.feedback || '未填写';
+
+      return `
+        <article class="entry-card" data-market-id="${escapeHTML(item.id)}">
+          <div class="entry-header">
+            <div>
+              <h4 class="entry-title">${escapeHTML(item.title || '未命名市场测试')}</h4>
+              <div class="entry-meta">
+                <span>${escapeHTML(item.date || '-')}</span>
+                <span class="module-tag">${escapeHTML(item.channel || '其他实战')}</span>
+                <span>成本 ${escapeHTML(formatYuan(cost))}</span>
+                <span>收入 ${escapeHTML(formatYuan(revenue))}</span>
+                <span style="color: ${netColor}; font-weight: 600;">净收益 ${escapeHTML(netText)}</span>
+                <span>工时 ${escapeHTML(hours)}h${hourly !== null ? ` · 时薪 ${escapeHTML(formatYuan(hourly, 0))}/h` : ''}</span>
+                ${item.isSample ? '<span class="module-tag">示例</span>' : ''}
+              </div>
+            </div>
+            <div class="entry-actions">
+              <button type="button" class="btn-danger btn-sm" data-market-delete="${escapeHTML(item.id)}">删除</button>
+            </div>
+          </div>
+          <div class="market-gap-grid">
+            <div class="entry-body">
+              <p class="field-label">我以为最值钱的能力</p>
+              <p>${escapeHTML(item.expectedValue || '未填写')}</p>
+            </div>
+            <div class="entry-body">
+              <p class="field-label">市场真正愿意付钱 / 拒绝反馈</p>
+              <p>${escapeHTML(paidText)}</p>
+            </div>
+          </div>
+          ${item.gapNote ? `<p class="calc-note"><strong>认知落差复盘：</strong>${escapeHTML(item.gapNote)}</p>` : ''}
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderMarketPanel() {
+  const today = todayKey();
+  return `
+    <div id="field-market-panel" class="tool-layout">
+      <div id="market-summary-grid" class="field-summary-grid"></div>
+      <form id="market-form" class="tool-form">
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="market-title">测试项目标题</label>
+            <input id="market-title" name="title" class="input" type="text" required placeholder="例如：闲鱼出闲置 / 卖一份 29 元模板">
+          </div>
+          <div class="field">
+            <label class="field-label" for="market-channel">渠道</label>
+            <select id="market-channel" name="channel" class="select">
+              ${MARKET_CHANNELS.map((ch) => `<option value="${escapeHTML(ch)}">${escapeHTML(ch)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="market-date">日期</label>
+            <input id="market-date" name="date" class="input" type="date" value="${escapeHTML(today)}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="market-cost">投入成本（元）</label>
+            <input id="market-cost" name="cost" class="input" type="number" min="0" step="any" value="0">
+          </div>
+          <div class="field">
+            <label class="field-label" for="market-hours">投入工时（小时）</label>
+            <input id="market-hours" name="hours" class="input" type="number" min="0" step="any" value="0">
+          </div>
+          <div class="field">
+            <label class="field-label" for="market-revenue">真实收入（元）</label>
+            <input id="market-revenue" name="revenue" class="input" type="number" min="0" step="any" value="0">
+          </div>
+        </div>
+        <div class="market-gap-grid">
+          <div class="field">
+            <label class="field-label" for="market-expected">我以为最值钱的能力</label>
+            <textarea id="market-expected" name="expectedValue" class="textarea" rows="2" placeholder="动手前觉得对方会因为什么买单？"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="market-paid">市场真正愿意付钱 / 拒绝反馈</label>
+            <textarea id="market-paid" name="marketPaid" class="textarea" rows="2" placeholder="真实下单、砍价、私信追问或被拒绝的原话…"></textarea>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="market-gap">认知落差复盘</label>
+          <textarea id="market-gap" name="gapNote" class="textarea" rows="2" placeholder="预期与真实反馈最大的反差在哪里？下一次怎么改？"></textarea>
+        </div>
+        <div class="entry-actions">
+          <button type="submit" class="btn-primary">保存市场检验</button>
+        </div>
+      </form>
+      <div id="market-list" class="tool-list"></div>
+    </div>
+  `;
+}
+
+function renderInterviewPromptsBox() {
+  const box = document.getElementById('interview-prompts-box');
+  if (!box) return;
+  const activeType = getActiveInterviewType();
+  if (!activeType) return;
+
+  box.innerHTML = `
+    <div class="entry-header">
+      <div>
+        <div class="field-label">${escapeHTML(activeType.label)} · 推荐提问清单（${escapeHTML(activeType.principleRef)}）</div>
+        <p class="tool-intro">${escapeHTML(activeType.focus)}</p>
+      </div>
+      <button type="button" id="copy-interview-prompts-btn" class="btn-secondary btn-sm">复制提问清单</button>
+    </div>
+    <ol class="interview-prompts-list">
+      ${activeType.questions.map((q) => `<li>${escapeHTML(q)}</li>`).join('')}
+    </ol>
+  `;
+}
+
+function renderInterviewList() {
+  const listEl = document.getElementById('interview-list');
+  const summaryEl = document.getElementById('interview-summary-grid');
+  if (!listEl) return;
+
+  const interviews = loadState().interviews || [];
+  if (summaryEl) {
+    const counts = new Map();
+    for (const item of interviews) {
+      counts.set(item.typeId, (counts.get(item.typeId) || 0) + 1);
+    }
+    summaryEl.innerHTML = `
+      <div class="kpi-card">
+        <span class="kpi-label">累计访谈次数</span>
+        <span class="kpi-value">${interviews.length}</span>
+        <span class="kpi-sub">原则 #4 / #10</span>
+      </div>
+      ${INTERVIEW_TYPES.map(
+        (t) => `
+          <div class="kpi-card">
+            <span class="kpi-label">${escapeHTML(t.label)}</span>
+            <span class="kpi-value">${counts.get(t.id) || 0}</span>
+            <span class="kpi-sub">${escapeHTML(t.badge)}</span>
+          </div>
+        `,
+      ).join('')}
+    `;
+  }
+
+  if (!interviews.length) {
+    listEl.innerHTML = '<p class="empty-state">暂无访谈记录。选定一类对象，带着上方原话问题去约一杯咖啡或发一段私信。</p>';
+    return;
+  }
+
+  listEl.innerHTML = interviews
+    .map((item) => {
+      const t = INTERVIEW_TYPE_MAP.get(item.typeId) || INTERVIEW_TYPES[0];
+      return `
+        <article class="entry-card" data-interview-id="${escapeHTML(item.id)}">
+          <div class="entry-header">
+            <div>
+              <h4 class="entry-title">${escapeHTML(item.personLabel || '未命名访谈对象')}</h4>
+              <div class="entry-meta">
+                <span>${escapeHTML(item.date || '-')}</span>
+                <span class="module-tag">${escapeHTML(t ? `${t.label} · ${t.principleRef}` : '访谈')}</span>
+                ${item.isSample ? '<span class="module-tag">示例</span>' : ''}
+              </div>
+            </div>
+            <div class="entry-actions">
+              <button type="button" class="btn-danger btn-sm" data-interview-delete="${escapeHTML(item.id)}">删除</button>
+            </div>
+          </div>
+          <div class="entry-body">
+            <p><strong>最颠覆我认知的一句话：</strong>${escapeHTML(item.keyTakeaway || '未填写')}</p>
+            ${item.surprise ? `<p><strong>放弃 / 后悔或新趋势：</strong>${escapeHTML(item.surprise)}</p>` : ''}
+            ${item.actionItem ? `<p><strong>我要立刻调整的行动：</strong>${escapeHTML(item.actionItem)}</p>` : ''}
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+}
+
+function renderInterviewPanel() {
+  const today = todayKey();
+  const activeType = getActiveInterviewType();
+
+  return `
+    <div id="field-interview-panel" class="tool-layout">
+      <div id="interview-summary-grid" class="field-summary-grid"></div>
+      <div class="interview-type-grid" role="group" aria-label="选择访谈对象类型">
+        ${INTERVIEW_TYPES.map((t) => {
+          const isActive = t.id === activeType?.id;
+          return `
+            <button type="button" class="interview-type-card${isActive ? ' is-active' : ''}" data-interview-type="${escapeHTML(t.id)}" aria-pressed="${isActive ? 'true' : 'false'}">
+              <span class="principle-badge">${escapeHTML(t.badge)}</span>
+              <strong>${escapeHTML(t.label)}</strong>
+              <span class="entry-meta">${escapeHTML(t.focus)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+      <div id="interview-prompts-box" class="interview-prompts-box"></div>
+      <form id="interview-form" class="tool-form">
+        <div class="field-grid">
+          <div class="field">
+            <label class="field-label" for="interview-date">访谈日期</label>
+            <input id="interview-date" name="date" class="input" type="date" value="${escapeHTML(today)}">
+          </div>
+          <div class="field">
+            <label class="field-label" for="interview-person">访谈对象备注</label>
+            <input id="interview-person" name="personLabel" class="input" type="text" required placeholder="例如：行业前辈李哥 / 刚毕业的表弟">
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="interview-takeaway">最颠覆我认知的一句话</label>
+          <textarea id="interview-takeaway" name="keyTakeaway" class="textarea" rows="2" required placeholder="尽量记原话或最核心的洞察…"></textarea>
+        </div>
+        <div class="field">
+          <label class="field-label" for="interview-surprise">他提到的放弃 / 后悔或新趋势</label>
+          <textarea id="interview-surprise" name="surprise" class="textarea" rows="2" placeholder="对方主动拒绝的诱惑、踩过的代价，或正在取代旧习惯的新方式…"></textarea>
+        </div>
+        <div class="field">
+          <label class="field-label" for="interview-action">我要立刻调整的行动</label>
+          <textarea id="interview-action" name="actionItem" class="textarea" rows="2" placeholder="听完这次访谈，本周内要改变的一个真实动作…"></textarea>
+        </div>
+        <div class="entry-actions">
+          <button type="submit" class="btn-primary">保存访谈记录</button>
+        </div>
+      </form>
+      <div id="interview-list" class="tool-list"></div>
+    </div>
+  `;
+}
+
+function renderFieldTool() {
+  const root = document.getElementById('tool-field-root');
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="tool-layout">
+      <div class="tool-header">
+        <h3>《市场检验与访谈录》</h3>
+        <p class="tool-intro">对应原则 #4、#10 与 #15。读书和推演终究是纸面练习：每月用一次真实交易拿到付费反馈，再约聊一位不同代际或行业高手校验认知盲区。</p>
+      </div>
+      <div class="field-subtabs" role="group" aria-label="切换市场检验与访谈记录">
+        <button type="button" class="chip${fieldSubtab === 'market' ? ' is-active' : ''}" data-field-subtab="market" aria-pressed="${fieldSubtab === 'market' ? 'true' : 'false'}">市场检验账本 (#15)</button>
+        <button type="button" class="chip${fieldSubtab === 'interview' ? ' is-active' : ''}" data-field-subtab="interview" aria-pressed="${fieldSubtab === 'interview' ? 'true' : 'false'}">跨代际 / 高手访谈录 (#4 / #10)</button>
+      </div>
+      ${fieldSubtab === 'market' ? renderMarketPanel() : renderInterviewPanel()}
+    </div>
+  `;
+
+  if (fieldSubtab === 'market') {
+    renderMarketList();
+  } else {
+    renderInterviewPromptsBox();
+    renderInterviewList();
+  }
+}
+
+function bindFieldEvents() {
+  const root = document.getElementById('tool-field-root');
+  if (!root) return;
+
+  root.addEventListener('click', (event) => {
+    const subtabBtn = event.target.closest('[data-field-subtab]');
+    if (subtabBtn) {
+      const next = subtabBtn.dataset.fieldSubtab === 'interview' ? 'interview' : 'market';
+      if (next !== fieldSubtab) {
+        fieldSubtab = next;
+        renderFieldTool();
+      }
+      return;
+    }
+
+    const typeBtn = event.target.closest('[data-interview-type]');
+    if (typeBtn) {
+      const typeId = typeBtn.dataset.interviewType;
+      if (!INTERVIEW_TYPE_MAP.has(typeId)) return;
+      activeInterviewTypeId = typeId;
+      for (const btn of root.querySelectorAll('[data-interview-type]')) {
+        const active = btn.dataset.interviewType === typeId;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      renderInterviewPromptsBox();
+      return;
+    }
+
+    if (event.target.closest('#copy-interview-prompts-btn')) {
+      const activeType = getActiveInterviewType();
+      if (!activeType) return;
+      const text = [
+        `# ${activeType.label}提问清单（${activeType.principleRef}）`,
+        '',
+        ...activeType.questions.map((q, idx) => `${idx + 1}. ${q}`),
+      ].join('\n');
+      copyToClipboard(text, `已复制「${activeType.label}」提问清单`);
+      return;
+    }
+
+    const delMarketBtn = event.target.closest('[data-market-delete]');
+    if (delMarketBtn) {
+      const id = delMarketBtn.dataset.marketDelete;
+      updateState((draft) => {
+        draft.marketTests = (draft.marketTests || []).filter((item) => item.id !== id);
+      });
+      renderMarketList();
+      showToast('已删除该条市场检验记录');
+      return;
+    }
+
+    const delInterviewBtn = event.target.closest('[data-interview-delete]');
+    if (delInterviewBtn) {
+      const id = delInterviewBtn.dataset.interviewDelete;
+      updateState((draft) => {
+        draft.interviews = (draft.interviews || []).filter((item) => item.id !== id);
+      });
+      renderInterviewList();
+      showToast('已删除该条访谈记录');
+    }
+  });
+
+  root.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (form.id === 'market-form') {
+      event.preventDefault();
+      const data = new FormData(form);
+      const title = String(data.get('title') || '').trim();
+      if (!title) {
+        showToast('请先填写测试项目标题');
+        return;
+      }
+
+      const today = todayKey();
+      const costRaw = Number(data.get('cost'));
+      const hoursRaw = Number(data.get('hours'));
+      const revenueRaw = Number(data.get('revenue'));
+      const expectedValue = String(data.get('expectedValue') || '').trim();
+      const marketPaid = String(data.get('marketPaid') || '').trim();
+      const gapNote = String(data.get('gapNote') || '').trim();
+
+      const entry = {
+        id: makeId('market'),
+        date: String(data.get('date') || today),
+        title,
+        channel: String(data.get('channel') || MARKET_CHANNELS[0] || '其他实战'),
+        cost: Number.isFinite(costRaw) ? Math.max(0, costRaw) : 0,
+        hours: Number.isFinite(hoursRaw) ? Math.max(0, hoursRaw) : 0,
+        revenue: Number.isFinite(revenueRaw) ? Math.max(0, revenueRaw) : 0,
+        feedback: marketPaid,
+        expectedValue,
+        marketPaid,
+        gapNote,
+        createdAt: today,
+        isSample: false,
+      };
+
+      updateState((draft) => {
+        if (!Array.isArray(draft.marketTests)) draft.marketTests = [];
+        draft.marketTests.unshift(entry);
+      });
+
+      form.reset();
+      const dateInput = document.getElementById('market-date');
+      if (dateInput) dateInput.value = todayKey();
+      renderMarketList();
+      showToast('已保存市场检验记录');
+      return;
+    }
+
+    if (form.id === 'interview-form') {
+      event.preventDefault();
+      const data = new FormData(form);
+      const personLabel = String(data.get('personLabel') || '').trim();
+      const keyTakeaway = String(data.get('keyTakeaway') || '').trim();
+      if (!personLabel || !keyTakeaway) {
+        showToast('请填写访谈对象和最颠覆认知的一句话');
+        return;
+      }
+
+      const today = todayKey();
+      const activeType = getActiveInterviewType();
+      const entry = {
+        id: makeId('interview'),
+        date: String(data.get('date') || today),
+        typeId: activeType?.id || 'older10',
+        personLabel,
+        keyTakeaway,
+        surprise: String(data.get('surprise') || '').trim(),
+        actionItem: String(data.get('actionItem') || '').trim(),
+        createdAt: today,
+        isSample: false,
+      };
+
+      updateState((draft) => {
+        if (!Array.isArray(draft.interviews)) draft.interviews = [];
+        draft.interviews.unshift(entry);
+      });
+
+      form.reset();
+      const dateInput = document.getElementById('interview-date');
+      if (dateInput) dateInput.value = todayKey();
+      renderInterviewList();
+      showToast('已保存访谈记录');
+    }
+  });
+}
+
+/* ==========================================================================
    Public API
    ========================================================================== */
 
@@ -1809,11 +2307,107 @@ export function prefillSolitudeDraft(text) {
   topicEl.focus();
 }
 
+export function prefillBeliefDraft(text) {
+  activateToolTabCb?.('belief');
+  editingBeliefId = null;
+  updateBeliefFormMode();
+
+  const textEl = document.getElementById('belief-text');
+  const conditionsEl = document.getElementById('belief-conditions');
+  if (!textEl) return;
+
+  const trimmed = String(text || '').trim();
+  if (trimmed) {
+    textEl.value = trimmed;
+  }
+
+  scrollSmoothOrAuto(textEl, 'center');
+  const focusTarget = trimmed ? (conditionsEl || textEl) : textEl;
+  window.requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
+}
+
+export function prefillFieldDraft(text, subtab = 'market') {
+  activateToolTabCb?.('field');
+  fieldSubtab = subtab === 'interview' ? 'interview' : 'market';
+  renderFieldTool();
+
+  const trimmed = String(text || '').trim();
+  if (fieldSubtab === 'interview') {
+    const personEl = document.getElementById('interview-person');
+    const takeawayEl = document.getElementById('interview-takeaway');
+    if (personEl && trimmed) personEl.value = trimmed;
+    if (personEl) scrollSmoothOrAuto(personEl, 'center');
+    const focusTarget = trimmed ? (takeawayEl || personEl) : personEl;
+    window.requestAnimationFrame(() => focusTarget?.focus({ preventScroll: true }));
+  } else {
+    const titleEl = document.getElementById('market-title');
+    const expectedEl = document.getElementById('market-expected');
+    if (titleEl && trimmed) titleEl.value = trimmed;
+    if (titleEl) scrollSmoothOrAuto(titleEl, 'center');
+    const focusTarget = trimmed ? (expectedEl || titleEl) : titleEl;
+    window.requestAnimationFrame(() => focusTarget?.focus({ preventScroll: true }));
+  }
+}
+
+export function openJudgmentReview(id) {
+  if (!id) return;
+  judgmentFilter = 'all';
+  openReviewIds.add(id);
+  renderJudgmentList();
+
+  const safeId = escapeSelectorValue(id);
+  const card = document.querySelector(`#judgment-list [data-judgment-id="${safeId}"]`);
+  if (card) {
+    scrollSmoothOrAuto(card, 'center');
+  }
+  const textarea = document.getElementById(`j-outcome-${id}`);
+  if (textarea) {
+    window.requestAnimationFrame(() => textarea.focus({ preventScroll: true }));
+  }
+}
+
+export function openQuestionById(qId) {
+  if (!qId) return;
+  questionCategoryFilter = '全部';
+  openQuestionNoteIds.add(qId);
+  renderStudyQuestionsSection();
+
+  const safeId = escapeSelectorValue(qId);
+  const card = document.querySelector(`#study-questions-section [data-q-id="${safeId}"]`);
+  if (card) {
+    scrollSmoothOrAuto(card, 'center');
+  }
+  const textarea = document.querySelector(`#study-questions-section [data-q-note="${safeId}"]`);
+  if (textarea) {
+    window.requestAnimationFrame(() => textarea.focus({ preventScroll: true }));
+  }
+}
+
+export function resetToolkitUIState() {
+  judgmentFilter = 'all';
+  reviewDateManuallyEdited = false;
+  openReviewIds.clear();
+  editingBeliefId = null;
+  questionCategoryFilter = '全部';
+  openQuestionNoteIds.clear();
+  for (const timer of noteTimers.values()) {
+    window.clearTimeout(timer);
+  }
+  noteTimers.clear();
+  fieldSubtab = 'market';
+  activeInterviewTypeId = INTERVIEW_TYPES[0]?.id || 'older10';
+  stopSolitudeInterval();
+  solitudeTimer.durationMinutes = 120;
+  solitudeTimer.remainingSeconds = 120 * 60;
+  businessDraft = createBusinessDraft(BUSINESS_PRESETS[0]);
+}
+
 export function renderToolkit() {
   renderJudgmentTool();
   renderBeliefTool();
   renderSolitudeTool();
   renderBusinessTool();
+  renderFieldTool();
   renderStudyTool();
 }
 
@@ -1827,7 +2421,11 @@ export function initToolkit({ activateToolTab } = {}) {
     bindBeliefEvents();
     bindSolitudeEvents();
     bindBusinessEvents();
+    bindFieldEvents();
     bindStudyEvents();
+    window.addEventListener('cognitive-os:reload', () => {
+      resetToolkitUIState();
+    });
   }
   renderToolkit();
 }

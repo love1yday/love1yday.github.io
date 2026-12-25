@@ -1,0 +1,25 @@
+{
+  "name": "认知操作系统 — 今日认知工作台",
+  "short_name": "认知工作台",
+  "description": "本地优先的个人认知成长工作台与方法论手册：今日聚焦、30 秒速记、判断日志、观念拆解、周日白纸复盘、生意账本、市场与访谈、30 天题库与书单。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F7F5F0",
+  "theme_color": "#B84A27",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

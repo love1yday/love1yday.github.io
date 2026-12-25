@@ -1,4 +1,5 @@
 import {
+  INTERVIEW_TYPES,
   READING_LIST,
   RHYTHM_GROUPS,
   ROADMAP_PHASES,
@@ -15,6 +16,9 @@ const HTML_ESCAPE_MAP = {
   "'": '&#39;',
 };
 
+const INTERVIEW_TYPE_MAP = new Map(INTERVIEW_TYPES.map((t) => [t.id, t]));
+const VALID_INTERVIEW_TYPE_IDS = new Set(INTERVIEW_TYPES.map((t) => t.id));
+
 export function escapeHTML(value) {
   if (value === null || value === undefined) return '';
   return String(value).replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch]);
@@ -28,10 +32,60 @@ function toLocalDateKey(date) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
+function parseDateKey(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (ymdMatch) {
+    const year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]);
+    const day = Number(ymdMatch[3]);
+    const date = new Date(year, month - 1, day);
+    if (
+      date.getFullYear() === year &&
+      date.getMonth() === month - 1 &&
+      date.getDate() === day
+    ) {
+      return date;
+    }
+    return null;
+  }
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})T/.exec(trimmed);
+  if (isoMatch) {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) {
+      return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+    }
+  }
+  return null;
+}
+
+function extractDateKey(value) {
+  const date = parseDateKey(value);
+  return date ? toLocalDateKey(date) : '';
+}
+
 function shiftDays(date, days) {
   const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   copy.setDate(copy.getDate() + days);
   return copy;
+}
+
+function diffCalendarDays(fromDate, toDate) {
+  const fromUtc = Date.UTC(fromDate.getFullYear(), fromDate.getMonth(), fromDate.getDate());
+  const toUtc = Date.UTC(toDate.getFullYear(), toDate.getMonth(), toDate.getDate());
+  return Math.floor((toUtc - fromUtc) / 86400000);
+}
+
+function round2(value) {
+  return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+function clampPhase(value) {
+  const num = Number(value);
+  if (num === 2) return 2;
+  if (num === 3) return 3;
+  return 1;
 }
 
 export function getPeriodKeys(now = new Date()) {
@@ -49,9 +103,13 @@ export function getPeriodKeys(now = new Date()) {
   return { dayKey, weekKey, monthKey };
 }
 
-function createEmptyState() {
+function createEmptyState(now = new Date()) {
   return {
-    version: 1,
+    version: 2,
+    profile: {
+      startedAt: toLocalDateKey(now),
+      currentPhase: 1,
+    },
     rhythmChecks: {
       day: {},
       week: {},
@@ -62,6 +120,8 @@ function createEmptyState() {
     beliefs: [],
     solitudeLogs: [],
     businesses: [],
+    marketTests: [],
+    interviews: [],
     questionNotes: {},
     readingProgress: {},
   };
@@ -73,7 +133,7 @@ function createSeededState(now = new Date()) {
   const sampleCreated = toLocalDateKey(now);
 
   return {
-    ...createEmptyState(),
+    ...createEmptyState(now),
     judgments: [
       {
         id: 'sample-judgment-1',
@@ -120,6 +180,36 @@ function createSeededState(now = new Date()) {
         isSample: true,
       },
     ],
+    marketTests: [
+      {
+        id: 'sample-market-1',
+        date: sampleCreated,
+        title: '示例：整理一份岗位求职/效率模板挂平台测试',
+        channel: '有偿咨询/模板',
+        cost: 0,
+        hours: 4,
+        revenue: 58,
+        feedback: '发布 3 天收到 12 个收藏、2 位陌生人私信询问细节，并成交 2 单 29 元基础模板。',
+        expectedValue: '原本以为精致排版和底层方法论框架最值钱。',
+        marketPaid: '买家实际只愿为“拿来就能改的面试话术清单”和省时间的结果买单。',
+        gapNote: '自以为稀缺的专业理论在市场里溢价很低，把高频痛点做成直接可用的交付物反而更容易成交。',
+        createdAt: sampleCreated,
+        isSample: true,
+      },
+    ],
+    interviews: [
+      {
+        id: 'sample-interview-1',
+        date: sampleCreated,
+        typeId: 'older10',
+        personLabel: '示例：和部门大 10 岁的老同事喝咖啡聊职业路径',
+        keyTakeaway: '决定十年前途的往往不是每天加班有多狠，而是三十岁前有没有搭起能跨公司带走的业务壁垒或信任资产。',
+        surprise: '对方最后悔的不是某次没谈下高薪 offer，而是早年为了眼前多 20% 奖金留在萎缩业务线拖了四年。',
+        actionItem: '本月把过去两年的项目复盘成可迁移的方法论案例，同时留意行业增量部门的招人标准。',
+        createdAt: sampleCreated,
+        isSample: true,
+      },
+    ],
   };
 }
 
@@ -138,9 +228,17 @@ function normalizeStringArrayMap(obj) {
   return result;
 }
 
-function normalizeState(raw) {
+function normalizeState(raw, now = new Date()) {
   if (!asPlainObject(raw)) return null;
-  const base = createEmptyState();
+  const base = createEmptyState(now);
+
+  if (asPlainObject(raw.profile)) {
+    const validStart = extractDateKey(raw.profile.startedAt);
+    base.profile = {
+      startedAt: validStart || toLocalDateKey(now),
+      currentPhase: clampPhase(raw.profile.currentPhase),
+    };
+  }
 
   const rhythm = asPlainObject(raw.rhythmChecks) ? raw.rhythmChecks : {};
   base.rhythmChecks = {
@@ -213,6 +311,38 @@ function normalizeState(raw) {
         daysOpen: Number.isFinite(Number(item.daysOpen)) && Number(item.daysOpen) > 0 ? Number(item.daysOpen) : 30,
         dailyOrders: Number.isFinite(Number(item.dailyOrders)) ? Number(item.dailyOrders) : 0,
         notes: String(item.notes ?? ''),
+        createdAt: String(item.createdAt ?? ''),
+        isSample: Boolean(item.isSample),
+      }))
+    : [];
+
+  base.marketTests = Array.isArray(raw.marketTests)
+    ? raw.marketTests.filter(asPlainObject).map((item, idx) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `market-${Date.now()}-${idx}`,
+        date: String(item.date ?? ''),
+        title: String(item.title ?? ''),
+        channel: String(item.channel ?? '其他实战'),
+        cost: Number.isFinite(Number(item.cost)) ? Math.max(0, Number(item.cost)) : 0,
+        hours: Number.isFinite(Number(item.hours)) ? Math.max(0, Number(item.hours)) : 0,
+        revenue: Number.isFinite(Number(item.revenue)) ? Math.max(0, Number(item.revenue)) : 0,
+        feedback: String(item.feedback ?? ''),
+        expectedValue: String(item.expectedValue ?? ''),
+        marketPaid: String(item.marketPaid ?? ''),
+        gapNote: String(item.gapNote ?? ''),
+        createdAt: String(item.createdAt ?? ''),
+        isSample: Boolean(item.isSample),
+      }))
+    : [];
+
+  base.interviews = Array.isArray(raw.interviews)
+    ? raw.interviews.filter(asPlainObject).map((item, idx) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `interview-${Date.now()}-${idx}`,
+        date: String(item.date ?? ''),
+        typeId: VALID_INTERVIEW_TYPE_IDS.has(item.typeId) ? item.typeId : 'older10',
+        personLabel: String(item.personLabel ?? ''),
+        keyTakeaway: String(item.keyTakeaway ?? ''),
+        surprise: String(item.surprise ?? ''),
+        actionItem: String(item.actionItem ?? ''),
         createdAt: String(item.createdAt ?? ''),
         isSample: Boolean(item.isSample),
       }))
@@ -311,18 +441,34 @@ export function importStateJSON(raw) {
     return { ok: false, message: '备份结构无效：根节点必须是对象。' };
   }
 
-  if (parsed.version !== 1) {
-    return { ok: false, message: `不支持的备份版本（收到：${String(parsed.version)}，需要：1）。` };
+  if (parsed.version !== 1 && parsed.version !== 2) {
+    return {
+      ok: false,
+      message: `不支持的备份版本（收到：${String(parsed.version)}，需要：1 或 2）。`,
+    };
   }
 
-  const arrayKeys = ['judgments', 'beliefs', 'solitudeLogs', 'businesses'];
+  const arrayKeys = [
+    'judgments',
+    'beliefs',
+    'solitudeLogs',
+    'businesses',
+    'marketTests',
+    'interviews',
+  ];
   for (const key of arrayKeys) {
     if (key in parsed && !Array.isArray(parsed[key])) {
       return { ok: false, message: `备份字段 "${key}" 格式错误，应为数组。` };
     }
   }
 
-  const objectKeys = ['rhythmChecks', 'roadmapChecks', 'questionNotes', 'readingProgress'];
+  const objectKeys = [
+    'profile',
+    'rhythmChecks',
+    'roadmapChecks',
+    'questionNotes',
+    'readingProgress',
+  ];
   for (const key of objectKeys) {
     if (key in parsed && !asPlainObject(parsed[key])) {
       return { ok: false, message: `备份字段 "${key}" 格式错误，应为对象。` };
@@ -387,11 +533,207 @@ export function computeStats(state = loadState(), now = new Date()) {
     beliefsCount: (state.beliefs || []).length,
     solitudeCount: (state.solitudeLogs || []).length,
     businessCount: (state.businesses || []).length,
+    marketCount: (state.marketTests || []).length,
+    interviewCount: (state.interviews || []).length,
     booksDone,
     booksTotal,
     roadmapDone,
     roadmapTotal,
     questionsDone,
+  };
+}
+
+function addActivity(map, rawDate, amount = 1) {
+  if (!amount || amount <= 0) return;
+  const key = extractDateKey(rawDate);
+  if (!key) return;
+  map.set(key, (map.get(key) || 0) + amount);
+}
+
+export function computeInsights(state = loadState(), now = new Date()) {
+  const localToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dayKey = toLocalDateKey(localToday);
+
+  const startedDate = parseDateKey(state.profile?.startedAt) || localToday;
+  const dayNumber = Math.max(1, diffCalendarDays(startedDate, localToday) + 1);
+  const currentPhase = clampPhase(state.profile?.currentPhase);
+
+  const judgments = Array.isArray(state.judgments) ? state.judgments : [];
+  const reviewed = judgments.filter((j) => j.status === 'reviewed');
+  const pending = judgments.filter((j) => j.status !== 'reviewed');
+
+  const reviewedCount = reviewed.length;
+  const pendingCount = pending.length;
+  const dueCount = pending.filter((j) => j.reviewDueAt && j.reviewDueAt <= dayKey).length;
+
+  const strictAccurate = reviewed.filter((j) => j.accuracy === '基本准确').length;
+  const partialAccurate = reviewed.filter((j) => j.accuracy === '部分准确').length;
+  const accurateCount = strictAccurate + partialAccurate;
+  const reviewedDecided = reviewed.filter(
+    (j) => j.accuracy && j.accuracy !== '尚无定论',
+  ).length;
+  const accuracyPct =
+    reviewedDecided > 0
+      ? Math.round(((strictAccurate + partialAccurate * 0.5) / reviewedDecided) * 100)
+      : null;
+
+  const biasCounts = new Map();
+  for (const j of reviewed) {
+    const tags = Array.isArray(j.biases) ? j.biases : [];
+    const uniqueTags = new Set(tags.map((t) => String(t ?? '').trim()).filter(Boolean));
+    for (const tag of uniqueTags) {
+      biasCounts.set(tag, (biasCounts.get(tag) || 0) + 1);
+    }
+  }
+  const topBiases = Array.from(biasCounts.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh-CN'))
+    .slice(0, 5)
+    .map(([tag, count]) => ({
+      tag,
+      count,
+      pct: reviewedCount > 0 ? Math.round((count / reviewedCount) * 100) : 0,
+    }));
+
+  // Aggregate activity counts per local YYYY-MM-DD
+  const activityByDate = new Map();
+  const activeWeeks = new Set();
+
+  const dayRhythm = asPlainObject(state.rhythmChecks?.day) ? state.rhythmChecks.day : {};
+  for (const [dateStr, items] of Object.entries(dayRhythm)) {
+    if (Array.isArray(items) && items.length > 0) {
+      addActivity(activityByDate, dateStr, items.length);
+    }
+  }
+
+  const weekRhythm = asPlainObject(state.rhythmChecks?.week) ? state.rhythmChecks.week : {};
+  for (const [wk, items] of Object.entries(weekRhythm)) {
+    if (Array.isArray(items) && items.length > 0) {
+      activeWeeks.add(wk);
+    }
+  }
+
+  for (const j of judgments) {
+    addActivity(activityByDate, j.predictedAt, 1);
+    if (j.status === 'reviewed') {
+      addActivity(activityByDate, j.reviewedAt, 1);
+    }
+  }
+
+  for (const b of Array.isArray(state.beliefs) ? state.beliefs : []) {
+    addActivity(activityByDate, b.createdAt, 1);
+  }
+
+  for (const s of Array.isArray(state.solitudeLogs) ? state.solitudeLogs : []) {
+    addActivity(activityByDate, extractDateKey(s.date) ? s.date : s.createdAt, 1);
+  }
+
+  for (const biz of Array.isArray(state.businesses) ? state.businesses : []) {
+    addActivity(activityByDate, biz.createdAt, 1);
+  }
+
+  const marketTests = Array.isArray(state.marketTests) ? state.marketTests : [];
+  for (const m of marketTests) {
+    addActivity(activityByDate, extractDateKey(m.date) ? m.date : m.createdAt, 1);
+  }
+
+  for (const iv of Array.isArray(state.interviews) ? state.interviews : []) {
+    addActivity(activityByDate, extractDateKey(iv.date) ? iv.date : iv.createdAt, 1);
+  }
+
+  if (asPlainObject(state.questionNotes)) {
+    for (const entry of Object.values(state.questionNotes)) {
+      if (entry && (entry.done || String(entry.note ?? '').trim())) {
+        addActivity(activityByDate, entry.updatedAt, 1);
+      }
+    }
+  }
+
+  for (const [dateStr, count] of activityByDate.entries()) {
+    if (count > 0) {
+      const dateObj = parseDateKey(dateStr);
+      if (dateObj) {
+        activeWeeks.add(getPeriodKeys(dateObj).weekKey);
+      }
+    }
+  }
+
+  // 84-element heatmap (12 weeks x 7 days ending at today, oldest -> today)
+  const heatmap = [];
+  for (let offset = -83; offset <= 0; offset += 1) {
+    const d = shiftDays(localToday, offset);
+    const key = toLocalDateKey(d);
+    const count = activityByDate.get(key) || 0;
+    const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : 3;
+    heatmap.push({
+      dateKey: key,
+      count,
+      level,
+      label: `${key}：${count} 项活动`,
+    });
+  }
+
+  let activeDaysLast14 = 0;
+  for (let offset = -13; offset <= 0; offset += 1) {
+    const key = toLocalDateKey(shiftDays(localToday, offset));
+    if ((activityByDate.get(key) || 0) > 0) {
+      activeDaysLast14 += 1;
+    }
+  }
+
+  // Consecutive ISO weeks ending with current or previous week
+  let activeWeekStreak = 0;
+  let cursor = localToday;
+  if (!activeWeeks.has(getPeriodKeys(cursor).weekKey)) {
+    cursor = shiftDays(cursor, -7);
+  }
+  while (activeWeekStreak < 520 && activeWeeks.has(getPeriodKeys(cursor).weekKey)) {
+    activeWeekStreak += 1;
+    cursor = shiftDays(cursor, -7);
+  }
+
+  const sortedQuestions = [...THIRTY_DAY_QUESTIONS].sort((a, b) => a.day - b.day);
+  const firstUndone = sortedQuestions.find((q) => !state.questionNotes?.[q.id]?.done);
+  const todayQuestion =
+    firstUndone || sortedQuestions[(dayNumber - 1) % sortedQuestions.length] || null;
+
+  let totalCost = 0;
+  let totalRevenue = 0;
+  let totalHours = 0;
+  for (const m of marketTests) {
+    const cost = Number(m.cost);
+    const revenue = Number(m.revenue);
+    const hours = Number(m.hours);
+    if (Number.isFinite(cost)) totalCost += cost;
+    if (Number.isFinite(revenue)) totalRevenue += revenue;
+    if (Number.isFinite(hours)) totalHours += hours;
+  }
+  totalCost = round2(totalCost);
+  totalRevenue = round2(totalRevenue);
+  totalHours = round2(totalHours);
+
+  return {
+    dayNumber,
+    currentPhase,
+    reviewedCount,
+    pendingCount,
+    dueCount,
+    strictAccurate,
+    partialAccurate,
+    accurateCount,
+    reviewedDecided,
+    accuracyPct,
+    topBiases,
+    heatmap,
+    activeDaysLast14,
+    activeWeekStreak,
+    todayQuestion,
+    marketTotals: {
+      count: marketTests.length,
+      totalCost,
+      totalRevenue,
+      netProfit: round2(totalRevenue - totalCost),
+      totalHours,
+    },
   };
 }
 
@@ -514,6 +856,42 @@ export function exportNotebookMarkdown(state = loadState()) {
     });
     lines.push('');
   });
+
+  lines.push('---', '', '## 七、《市场检验账本》（#15）', '');
+  const marketTests = Array.isArray(state.marketTests) ? state.marketTests : [];
+  if (!marketTests.length) {
+    lines.push('_暂无市场检验记录。_', '');
+  } else {
+    marketTests.forEach((m, idx) => {
+      const cost = Number(m.cost) || 0;
+      const revenue = Number(m.revenue) || 0;
+      const hours = Number(m.hours) || 0;
+      const net = round2(revenue - cost);
+      lines.push(`### ${idx + 1}. ${m.title}（${m.channel || '其他实战'} · ${m.date || '-'}）`);
+      lines.push(`- **投入与回报**：成本 ${cost} 元 ｜ 工时 ${hours} 小时 ｜ 收入 ${revenue} 元 ｜ **净收益 ${net} 元**`);
+      if (m.expectedValue) lines.push(`- **我以为最值钱**：${m.expectedValue}`);
+      if (m.marketPaid) lines.push(`- **市场真买单 / 拒绝**：${m.marketPaid}`);
+      if (m.feedback) lines.push(`- **原始反馈**：${m.feedback}`);
+      if (m.gapNote) lines.push(`- **认知落差复盘**：${m.gapNote}`);
+      lines.push('');
+    });
+  }
+
+  lines.push('---', '', '## 八、《跨代际 / 高手访谈录》（#4 / #10）', '');
+  const interviews = Array.isArray(state.interviews) ? state.interviews : [];
+  if (!interviews.length) {
+    lines.push('_暂无访谈记录。_', '');
+  } else {
+    interviews.forEach((iv, idx) => {
+      const meta = INTERVIEW_TYPE_MAP.get(iv.typeId);
+      const typeLabel = meta ? `${meta.label}（${meta.principleRef}）` : iv.typeId || '访谈';
+      lines.push(`### ${idx + 1}. ${iv.personLabel || '未命名对象'}（${typeLabel} · ${iv.date || '-'}）`);
+      lines.push(`- **最颠覆认知的一句话**：${iv.keyTakeaway || '-'}`);
+      lines.push(`- **放弃 / 后悔 / 新趋势**：${iv.surprise || '-'}`);
+      lines.push(`- **立刻调整的行动**：${iv.actionItem || '-'}`);
+      lines.push('');
+    });
+  }
 
   return lines.join('\n');
 }
